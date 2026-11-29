@@ -4,7 +4,7 @@ lua54 'yes'
 
 name 'kora_jobcreator'
 author 'qbcore2'
-version '0.2.2'
+version '1.0.0'
 description 'kora_lib-native in-game job and business creator'
 
 dependency 'kora_lib'
