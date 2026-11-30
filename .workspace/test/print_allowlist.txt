@@ -1,0 +1,2 @@
+.workspace/tools/: CLI tooling scripts (Python/dev tools), not resource runtime code
+.workspace/standards/: vendored/generated type definitions (mention of the print field only)

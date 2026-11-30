@@ -2,7 +2,12 @@
 
 Standards revision: **2026-11-12.2**. Canonical policy:
 [Contributing to Kora Framework](https://github.com/KoraFiveM/kora_docker_dev/blob/main/CONTRIBUTING.md).
-In a resource checkout, read `CONTRIBUTING.md` and local/module `AGENTS.md` first.
+In a resource checkout, read `.github/CONTRIBUTING.md` (or a root `CONTRIBUTING.md`) and
+local/module `AGENTS.md` first.
+
+In a resource this snapshot lives in `.workspace/standards/`, with the runner at
+`.workspace/tools/lua_quality.py`. Resources on the older layout keep them in `.standards/`
+and `tools/lua_quality.py`; the runner finds whichever exists. Paths below use the new layout.
 
 ## Install once
 
@@ -28,12 +33,12 @@ definitions are errors, not successful skipped checks.
 Run from the resource root, independently of the Docker setup:
 
 ```sh
-python3 tools/lua_quality.py check
-python3 tools/lua_quality.py check server/server.lua
-python3 tools/lua_quality.py lint --realm server
-python3 tools/lua_quality.py lint --realm client
-python3 tools/lua_quality.py format client/client.lua
-python3 tools/lua_quality.py list
+python3 .workspace/tools/lua_quality.py check
+python3 .workspace/tools/lua_quality.py check server/server.lua
+python3 .workspace/tools/lua_quality.py lint --realm server
+python3 .workspace/tools/lua_quality.py lint --realm client
+python3 .workspace/tools/lua_quality.py format client/client.lua
+python3 .workspace/tools/lua_quality.py list
 ```
 
 Use paths that exist in your resource; its CONTRIBUTING.md gives specific examples.
@@ -57,7 +62,7 @@ Pipeline enforcement and hooks will be a separate PR.
 
 ## Source and realm inventory
 
-`.standards/resource.json` lists client, server, shared, manifest and test Lua files.
+`.workspace/standards/resource.json` lists client, server, shared, manifest and test Lua files.
 Add new source files to it in the same change; unclassified or stale entries fail.
 Keep the runtime manifest and inventory consistent. The inventory documents extra
 files loaded dynamically or shipped for consumer includes as well as manifest scripts.
@@ -78,7 +83,7 @@ are filtered by their documented realm annotations; unmarked data types remain
 shared. Dynamic exports are not fully typed, so LuaLS cannot prove every cross-resource
 call or permission check correct. Add accurate annotations to the owning API.
 If resource-specific declarations are needed, add annotation-only Lua files under
-`.standards/definitions-client/`, `definitions-server/`, `definitions-shared/`,
+`.workspace/standards/definitions-client/`, `definitions-server/`, `definitions-shared/`,
 `definitions-test/` or `definitions-manifest/`; client/server contexts also load
 shared declarations. No catch-all global or Kora Framework field allowlists.
 

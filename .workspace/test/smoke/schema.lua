@@ -2,7 +2,7 @@
 -- a forged creator payload) and every client in the server, so it is tested for
 -- real rather than by reading its source.
 
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 
 Config = {
     stash = { slots = 50, weight = 1000000 },

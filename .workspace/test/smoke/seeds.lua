@@ -3,7 +3,7 @@
 -- broken and nobody would find out until someone went looking for a business
 -- that never appeared.
 
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 
 Config = {
     stash = { slots = 50, weight = 1000000 },

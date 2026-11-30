@@ -1,6 +1,6 @@
 -- Runtime coverage for the shared employee/presence boundary. The server files
 -- are otherwise FXServer-loaded, so this supplies only the natives they need.
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 
 local players = {
     [1] = { job = { name = 'burgershot', onduty = true }, coords = { x = 9, y = 0, z = 0 } },

@@ -2,7 +2,7 @@
 -- events the two realms agree on. A rename on one side of a boundary and not
 -- the other is invisible at load time and only shows up as a dead till in-game.
 
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 
 local function read(path)
     local file = assert(io.open(path, 'r'), 'missing ' .. path)
