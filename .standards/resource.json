@@ -36,6 +36,7 @@
     ],
     "test": [
       "test/harness.lua",
+      "test/kora_test_path.lua",
       "test/smoke/access.lua",
       "test/smoke/client.lua",
       "test/smoke/contract.lua",
