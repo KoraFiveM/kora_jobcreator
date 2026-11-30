@@ -217,7 +217,7 @@ Shop stock and stash contents live in kora_inventory's own tables.
 ## Tests
 
 ```sh
-test/run.sh          # LUA=lua5.4 test/run.sh to pick an interpreter
+.workspace/test/run.sh          # LUA=lua5.4 .workspace/test/run.sh to pick an interpreter
 ```
 
 Plain Lua, no FiveM and no database. The schema is exercised for real; the

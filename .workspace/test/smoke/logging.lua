@@ -1,5 +1,5 @@
 -- Migrated startup error paths emit the expected Kora.logging calls (spy), not print.
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 local eq = H.equal
 local logged = {}
 local function spy(level) return function(event, message, fields) logged[#logged + 1] = { level = level, event = event, message = message, fields = fields }; return true end end

@@ -5,7 +5,7 @@
 -- corresponds to a way a client could take money, items or control it should
 -- not have; a refactor that quietly drops one fails here.
 
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 
 local function read(path)
     local file = assert(io.open(path, 'r'), 'missing ' .. path)

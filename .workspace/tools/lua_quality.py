@@ -17,6 +17,22 @@ REVISION = '2026-11-12.2'
 REALMS = ('client', 'server', 'shared', 'manifest', 'test')
 
 
+def default_root():
+    """The resource checkout: tools/ sits in the root (old layout) or in .workspace/ (new layout)."""
+    root = Path(__file__).resolve().parents[1]
+    return root.parent if root.name == '.workspace' else root
+
+
+def standards_dir(root):
+    """Standards snapshot: .workspace/standards/ when present, else the older .standards/."""
+    new = root / '.workspace' / 'standards'
+    return new if new.is_dir() else root / '.standards'
+
+
+def standards_label(root):
+    return standards_dir(root).relative_to(root).as_posix()
+
+
 def read_json(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
@@ -25,11 +41,11 @@ def run(command, **kwargs):
     return subprocess.run(command, check=False, timeout=120, **kwargs)
 
 
-def executable(name, version):
+def executable(name, version, root):
     value = os.environ.get('KORA_' + name.upper().replace('-', '_'), name)
     path = shutil.which(value)
     if not path:
-        raise ValueError(f'Missing {name} {version}; see .standards/README.md for installation.')
+        raise ValueError(f'Missing {name} {version}; see {standards_label(root)}/README.md for installation.')
     result = run([path, '--version'], capture_output=True, text=True)
     if result.returncode or not re.fullmatch(r'(?:stylua\s+)?' + re.escape(version), (result.stdout + result.stderr).strip()):
         raise ValueError(f'{name} must be version {version}: {result.stdout}{result.stderr}')
@@ -65,7 +81,8 @@ def inventory(root, config):
         for name in names:
             relative = (base / name).as_posix()
             if name.endswith('.lua') and not excluded(relative, config) and relative not in result:
-                raise ValueError(f'Unclassified Lua source: {relative}; assign its realm in .standards/resource.json')
+                raise ValueError(f'Unclassified Lua source: {relative}; '
+                                 f'assign its realm in {standards_label(root)}/resource.json')
     return result
 
 
@@ -86,7 +103,7 @@ def select(root, sources, targets):
 
 
 def definitions(root, realm):
-    base = root / '.standards/definitions'
+    base = standards_dir(root) / 'definitions'
     names = ['manifest.lua'] if realm == 'manifest' else ['common.lua', 'native-shared.lua', 'kora-' + realm + '.lua', 'kora-extensions-shared.lua']
     if realm in ('client', 'server'):
         names += ['native-' + realm + '.lua', realm + '.lua']
@@ -149,7 +166,7 @@ def lint(root, sources, selected, realm_filter, binary):
             for path in definitions(root, realm):
                 shutil.copyfile(path, library / path.name)
             for local_realm in ([realm, 'shared'] if realm in ('client', 'server') else [realm]):
-                local_defs = root / '.standards' / ('definitions-' + local_realm)
+                local_defs = standards_dir(root) / ('definitions-' + local_realm)
                 if local_defs.exists():
                     shutil.copytree(local_defs, library / ('resource-' + local_realm))
             for name in context:
@@ -217,12 +234,13 @@ def main():
     parser.add_argument('action', choices=['check', 'format', 'lint', 'list'])
     parser.add_argument('files', nargs='*', help='checkout-relative files/directories; format requires explicit targets')
     parser.add_argument('--realm', choices=REALMS, help='lint only this realm')
-    parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--root', type=Path, default=default_root())
     args = parser.parse_args()
     root = args.root.resolve()
     try:
-        config = read_json(root / '.standards/resource.json')
-        lock = read_json(root / '.standards/versions.json')
+        standards = standards_dir(root)
+        config = read_json(standards / 'resource.json')
+        lock = read_json(standards / 'versions.json')
         if lock['standardsRevision'] != REVISION or config['standardsRevision'] != REVISION:
             raise ValueError('Standards runner/config revision mismatch; update the tooling snapshot together')
         sources = inventory(root, config)
@@ -239,8 +257,8 @@ def main():
         if args.action == 'format' and not args.files:
             raise ValueError('format requires explicit file or directory targets')
         # Validate both tools before running check, so missing lint cannot masquerade as a format-only pass.
-        formatter = executable('stylua', lock['stylua']) if args.action in ('format', 'check') else None
-        luals = executable('lua-language-server', lock['luaLS']) if args.action in ('lint', 'check') else None
+        formatter = executable('stylua', lock['stylua'], root) if args.action in ('format', 'check') else None
+        luals = executable('lua-language-server', lock['luaLS'], root) if args.action in ('lint', 'check') else None
         failed = 0
         if formatter:
             command = [formatter, '--config-path', str(root / '.stylua.toml')]

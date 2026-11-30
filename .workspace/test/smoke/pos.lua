@@ -1,6 +1,6 @@
 -- Focused runtime proof that restocking pays nothing and a commission can be
 -- released only from kora_inventory's post-commit purchase audit.
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 
 local business = { id = 'burgershot', label = 'Burger Shot', job = 'burgershot' }
 local accountOps, employeePayments, logEntries = {}, {}, {}

@@ -1,7 +1,7 @@
 # Contributing to kora_jobcreator · Kora Framework
 
 Humans and agents use the [shared Kora Framework contribution standards](https://github.com/KoraFiveM/kora_docker_dev/blob/main/CONTRIBUTING.md)
-(revision **2026-11-12.2**) and the self-contained [local Lua tooling guide](.standards/README.md).
+(revision **2026-11-12.2**) and the self-contained [local Lua tooling guide](../.workspace/standards/README.md).
 Read this resource's README where present, AGENTS.md and relevant module guides first.
 
 For new and relevant changed code: use four spaces, camelCase and StyLua's single-quote/120-column
@@ -16,22 +16,22 @@ Install the pinned StyLua/LuaLS releases from the local tooling guide and Python
 Run from this repository root:
 
 ```sh
-python3 tools/lua_quality.py list
-python3 tools/lua_quality.py check
-python3 tools/lua_quality.py lint
-python3 tools/lua_quality.py check server/admin.lua
-python3 tools/lua_quality.py format server/admin.lua
+python3 .workspace/tools/lua_quality.py list
+python3 .workspace/tools/lua_quality.py check
+python3 .workspace/tools/lua_quality.py lint
+python3 .workspace/tools/lua_quality.py check server/admin.lua
+python3 .workspace/tools/lua_quality.py format server/admin.lua
 ```
 
 Formatting requires explicit targets. Check/lint never rewrite source; full-resource
 checks expose existing debt and may fail before your change. Fix introduced findings,
 report pre-existing failures, and use `--realm client` or `--realm server` for focused diagnostics.
-Add new Lua files to `.standards/resource.json` with their actual realm and update the
+Add new Lua files to `.workspace/standards/resource.json` with their actual realm and update the
 runtime manifest where needed. No pipeline enforcement or automatic hooks are installed.
 
 ## Behavior tests
 
-- `bash test/run.sh` (follow the local guide for interpreter/dependency requirements).
+- `bash .workspace/test/run.sh` (follow the local guide for interpreter/dependency requirements).
 
 Add focused regression coverage for meaningful rules, public contracts, adapters and
 failure/lifecycle paths. State in-game checks separately. Update matching docs in the

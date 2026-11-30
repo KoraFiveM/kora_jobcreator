@@ -7,7 +7,7 @@
 -- the server all yield -- stalls every zone or every target in the server, not
 -- just ours.
 
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 
 local function read(path)
     local file = assert(io.open(path, 'r'), 'missing ' .. path)

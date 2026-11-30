@@ -1,5 +1,5 @@
 -- Actual public replication and authorized creator edits; host, SQL and URLs are inert.
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 local check = H.ok
 local resource = arg[1] or '.'
 local function noop() end

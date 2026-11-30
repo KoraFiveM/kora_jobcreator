@@ -1,5 +1,5 @@
 -- Actual startup/admin deletion lifecycle; host, SQL storage and periodic threads are inert.
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 local eq = H.equal
 local root = ''
 local statePath = arg[1] or 'server/state.lua'

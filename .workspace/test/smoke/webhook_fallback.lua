@@ -1,5 +1,5 @@
 -- Actual logging and Discord adapter; SQL, event and HTTP boundaries are inert.
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 local eq = H.equal
 local logsPath = arg[1] or 'server/logs.lua'
 local function read(path)

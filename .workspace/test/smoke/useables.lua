@@ -1,5 +1,5 @@
 -- Actual state/admin edits and inventory use dispatch, with inert host and SQL boundaries.
-local H = dofile('test/harness.lua')
+local H = dofile('.workspace/test/harness.lua')
 local check = H.ok
 local source = arg[1] or 'server'
 local function noop() end
