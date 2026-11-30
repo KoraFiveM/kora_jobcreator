@@ -1,2 +1,2 @@
 -- The regression loads all three real server resources; keep one shared copy.
-dofile('../kora_inventory/test/smoke/craft_capacity.lua')
+dofile(dofile('test/kora_test_path.lua')('kora_inventory', 'smoke/craft_capacity.lua'))
