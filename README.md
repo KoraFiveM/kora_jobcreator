@@ -225,4 +225,4 @@ server and client files are checked against the invariants that matter —
 authorisation, rate limits, rollbacks, and the threading rules around kora_lib's
 shared zone tick and kora_target's shared target loop.
 
-Full documentation: see [docs/](docs/index.md).
+Full documentation: see [.workspace/docs/](.workspace/docs/index.md).

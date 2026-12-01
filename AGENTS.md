@@ -1,18 +1,18 @@
 # kora_jobcreator agent guide
 
 Modular businesses stored in MySQL and edited in-game. See `README.md` for what
-it does and `docs/index.md` for the reference. This file is about how to
+it does and `.workspace/docs/index.md` for the reference. This file is about how to
 change it without breaking it.
 
 ## Documentation
 
-User-facing documentation lives in `docs/` (Markdown, published via the Kora Docusaurus site, kora_docs_next). Read `docs/index.md` first for an overview of modules, configuration, commands, exports, events and database usage.
+User-facing documentation lives in `.workspace/docs/` (Markdown, published via the Kora Docusaurus site, kora_docs_next). Read `.workspace/docs/index.md` first for an overview of modules, configuration, commands, exports, events and database usage.
 
 Docs layout: `index.md` is the hub with a documentation map of every page; `installation.md` (requirements, manifest order, database schema), `how-to-use.md` (concepts, seeds, crafting flow, permissions, till economics) and `commands.md` (`/jobcreator`, console, in-world UI) are the legacy-derived guides; `api/` holds one page per callback area plus `cross-resource-exports.md` for exports (update it for any export or callback change); topic pages `modules.md`, `configuration.md`, `libraries.md`, `permissions.md`, `events.md`, `database.md`, `items.md`, `troubleshooting.md` are derived from the code. Add new pages to the map in `index.md`.
 
-When you add, change, or remove a feature, config option, command, export, event, item, permission, or database table/column, update the matching page in `docs/` in the same change. Keep docs accurate to the code; do not document behaviour that does not exist.
+When you add, change, or remove a feature, config option, command, export, event, item, permission, or database table/column, update the matching page in `.workspace/docs/` in the same change. Keep docs accurate to the code; do not document behaviour that does not exist.
 
-Docs rules: plain Markdown with `title`/`sidebar_position` front matter (no `id`/`slug`), relative links only between docs pages, assets inside `docs/`, fenced code blocks with a language, and no raw `<`, `>`, `{`, `}` outside code (pages are parsed as MDX). The release version comes from `fxmanifest.lua`'s `version` field.
+Docs rules: plain Markdown with `title`/`sidebar_position` front matter (no `id`/`slug`), relative links only between docs pages, assets inside `.workspace/docs/`, fenced code blocks with a language, and no raw `<`, `>`, `{`, `}` outside code (pages are parsed as MDX). The release version comes from `fxmanifest.lua`'s `version` field.
 
 ## Shape
 
@@ -26,6 +26,9 @@ server/register.lua     server-side half of each module type
 server/admin.lua        creator callbacks + resource exports
 server/main.lua         boot sequence (loads last)
 client/{state,business,payment,creator,main}.lua
+.workspace/docs/        user docs (published site)
+.workspace/qa/          kora_qa scenarios
+.workspace/test/        smoke tests
 ```
 
 Server load order is declared file-by-file in `fxmanifest.lua` and is load
@@ -139,3 +142,5 @@ the same Kora standards and self-contained local Lua checks. Preserve the domain
 constraints above and in module guides; record policy conflicts explicitly.
 
 Copyright © 2026 Kora Framework (new contribution guidance).
+
+Release notes live in `.workspace/CHANGELOG.md` and `.workspace/patchnotes.md`; the version check is `server/kora_versioncheck.lua`.
