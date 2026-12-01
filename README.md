@@ -21,8 +21,8 @@ rewritten from scratch on kora_lib / kora_core / kora_sql / kora_inventory / kor
 kora_lib owns the application shell, forms, menus, notifications, callbacks,
 database access, configuration, shared registries, interactions, zones,
 placement, raycasts, progress, entities, blips, animation, logging, Discord
-delivery, rewards, and proximity checks. kora_target is used directly only for
-polygon interaction zones, which kora_lib does not currently expose.
+delivery, rewards, and proximity checks. kora_target registers the entity,
+box and polygon targets built by this resource.
 
 ---
 
@@ -97,7 +97,7 @@ library before saving the module.
 | **Blip** | A map marker. |
 | **StaticEntity** | Decorative props, peds or vehicles with no interaction. |
 | **BossMenu** | Opens `kora_bossmenu` for a boss of this job. |
-| **POS** | A customer-facing till, an employee-facing intake stash, prices, tax, sold-stock commission and an optional panic button. |
+| **POS** | Staffed tills for employee sales, plus closed-shop shelves employees stock from their inventory in Appshell. |
 | **Stash** | Job-locked storage. |
 | **Crafting** | A bench offering recipes from the shared recipe library, with live ingredient counts and optional skill gates. |
 | **UseableItem** | Binds an item to a weighted reward roll or to a recipe — mystery boxes, ingredient packs. |
@@ -115,23 +115,21 @@ bug worth avoiding. What this resource owns is the policy around it.
 employee                          customer
    |                                  |
    v                                  v
-[intake stash] --close--> [shelf] --buy--> money
+[inventory] --Appshell--> [shelf] --buy--> money
                             ^                |
-                     price policy      minus tax -> business account
+                     price policy     less closed-shop cut -> business account
 ```
 
-* An employee drops goods in the **intake stash**. Closing it moves everything
-  onto the shelf in one go — one price prompt per item type, not one per drag.
-* A price comes from the till's `Config.shopItems` list if that list fixes one,
-  otherwise from what the till was last told, otherwise the employee is asked.
-  What they answer is remembered for next time.
-* A **sold-stock commission** (`%` of committed sale revenue) is attributed to
-  the employee who stocked that batch. Merely stocking or naming a price pays
-  nothing. When a customer actually buys it, the business receives the sale and
-  the online stocker is paid from that revenue.
-* A sale credits the business account with the price minus **tax**, and is
-  credited from kora_inventory's committed purchase record — never from a
-  pre-commit hook, which would pay out for sales that then fail.
+* An employee opens **Stock Shop** in Appshell, searches their carried items,
+  sets a quantity, and adds it to the customer shelf. A populated Sales Items
+  list controls what appears; otherwise the till's `Config.shopItems` rules apply.
+* Prices come from the till configuration, a manager-set price, or an existing
+  shelf entry. Employees only deposit items; items without a known price
+  cannot be stocked.
+* A closed-shop sale withholds `Config.ClosedShop` from the business payout.
+  Staffed-till commission applies to employee item sales, not closed-shop stock.
+* Committed shelf purchases credit the business account after the closed-shop
+  withholding, as reported by kora_inventory's purchase audit; staffed-till sales use their configured tax and commission.
 * `hideWhenStaffed` stops customers self-serving while an employee is inside.
   Staff presence means an on-duty employee whose live server position remains
   inside the configured business perimeter.
@@ -156,7 +154,7 @@ optional skill adapter. Business *definitions* are not configured there.
 * `shared/recipes/*.lua` — the recipe library. Written once, referenced by id
   from any number of benches.
 * `shared/shopitems/*.lua` — named item lists a till may reference. An entry
-  with a `price` is fixed at that price; one without is employee-priced.
+  with a price is fixed; an item without a configured price cannot be deposited until its price is set by a manager.
 * `shared/businesses/*.lua` — first-boot seeds. Inserted only when no business
   with that id exists and it has not been deleted in-game. Deletion markers in
   `kora_jobcreator_deleted` prevent reseeding; admins can still explicitly recreate

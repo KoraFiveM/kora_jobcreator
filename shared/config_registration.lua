@@ -1,8 +1,14 @@
--- Static recipe, shop-list, and business seed files load before this bridge so
+-- Static shop-list and business seed files load before this bridge so
 -- their authored values can be edited alongside the base policy settings.
-Config.recipes = Kora.config.map(Config.recipes, Kora.config.object({}), {
-    label = 'Crafting recipe library',
-    description = 'Maps each reusable recipe ID to its trusted crafting definition, including ingredients, output, timing, and optional skill requirements. Business modules refer to these stable IDs; malformed recipes are rejected by the shared business schema after the resource restarts.',
+Config.ClosedShop = Kora.config.number(Config.ClosedShop, {
+    label = 'Closed shop withholding',
+    description = 'Fraction of each closed-shop sale withheld from the business, from 0 to 1.',
+    min = 0, max = 1,
+})
+Config.MaxEmployeesForClosedShop = Kora.config.number(Config.MaxEmployeesForClosedShop, {
+    label = 'Closed shop staff threshold',
+    description = 'Open Shop is available while fewer employees than this are present in the business Zone.',
+    min = 0, max = 100,
 })
 Config.shopItems = Kora.config.map(Config.shopItems, Kora.config.list({}, Kora.config.object({})), {
     label = 'Shop item libraries',

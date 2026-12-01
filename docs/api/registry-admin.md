@@ -12,13 +12,13 @@ Namespace: `Kora.callback (server)` · Source: `server/admin.lua, server/state.l
 
 ## How it works
 
-`State.persist(raw)` is the single write path for every one of these: validate → `INSERT ... ON DUPLICATE KEY UPDATE` into `kora_jobcreator` → update the in-memory mirror and stamp a fresh `rev` → `State.broadcast()` to every client. `authorise(src, businessId, requireAdmin)` is the shared gate: `requireAdmin = true` for every true mutation (create/edit/delete/module/saveModule/removeModule), `false` for read-only access (logs/balance), which also accepts a job boss.
+`State.persist(raw)` is the single write path for every one of these: validate → `INSERT ... ON DUPLICATE KEY UPDATE` into `kora_jobcreator` → update the in-memory mirror and stamp a fresh `rev` → update `GlobalState.kora_jobcreator` and publish the changed business to connected clients. Clients compare module data directly and replace only changed modules' props, zones, and targets. `authorise(src, businessId, requireAdmin)` is the shared gate: `requireAdmin = true` for every true mutation (create/edit/delete/module/saveModule/removeModule), `false` for read-only access (logs/balance), which also accepts a job boss.
 
 ## Terms used on this page
 
 | Term | Meaning |
 | --- | --- |
-| rev | An FNV-1a fingerprint of `{ label, job, modules }`, recomputed on every persist. A client only rebuilds a business whose `rev` changed since its last sync. |
+| rev | An FNV-1a fingerprint of `{ label, job, modules }`, recomputed on every persist. |
 | Detached copy | `copyModules(business)` round-trips the module list through `json.encode`/`json.decode` so an edit never mutates the live, already-registered business table in place before validation passes. |
 
 ## Functions

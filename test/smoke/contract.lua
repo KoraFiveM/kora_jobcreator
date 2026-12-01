@@ -41,10 +41,9 @@ H.ok(manifest:find("'server/config.lua'", 1, true), 'server-only config is loade
 H.nope(read('config.lua'):find('webhooks', 1, true), 'shared config contains no webhook settings')
 H.ok(read('server/config.lua'):find('Config.webhooks', 1, true), 'webhook settings live in server config')
 
--- Config must load before anything that writes into it, or `Config.recipes`
--- is nil at the moment a recipe file tries to append to it.
+-- Config must load before files that append seed businesses and shop lists.
 local configAt = manifest:find("'config.lua'", 1, true)
-for _, path in ipairs({ 'shared/schema.lua', 'shared/recipes/%*%.lua', 'shared/businesses/%*%.lua' }) do
+for _, path in ipairs({ 'shared/schema.lua', 'shared/shopitems/%*%.lua', 'shared/businesses/%*%.lua' }) do
     local at = manifest:find(("'%s'"):format(path))
     H.ok(at and at > configAt, ('%s loads after config'):format(path))
 end

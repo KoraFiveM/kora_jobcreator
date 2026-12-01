@@ -79,7 +79,54 @@ end
 ---@return table[] coords, number distance
 function State.moduleBoundary(module)
     local interaction = tonumber(module and module.distance) or 2.0
-    if not module or not module.zoneType then return (module and module.coords) or {}, interaction end
+    if not module then return {}, interaction end
+    if module.moduleType == 'Zone' and type(module.zones) == 'table' then
+        local anchors, extent = {}, 0.0
+        for _, zone in ipairs(module.zones) do
+            local center = zone.coords or {}
+            anchors[#anchors + 1] = center
+            local radius = 0.0
+            for _, vertex in ipairs(zone.points or {}) do
+                local x = (tonumber(vertex.x) or 0) - (tonumber(center.x) or 0)
+                local y = (tonumber(vertex.y) or 0) - (tonumber(center.y) or 0)
+                local z = (tonumber(vertex.z) or 0) - (tonumber(center.z) or 0)
+                radius = math.max(radius, math.sqrt(x * x + y * y + z * z))
+            end
+            extent = math.max(extent, radius + (tonumber(zone.thickness) or 0))
+        end
+        return anchors, interaction + extent
+    end
+    if not module.zoneType then
+        local coords = module.coords or {}
+        local anchors = {}
+        local extent = 0.0
+        -- Store and crafter categories may contain box/poly anchors. Their
+        -- server-side proximity check uses these centers plus a radius large
+        -- enough to cover each drawn shape and its target interaction range.
+        for _, location in ipairs(coords) do
+            if type(location) == 'table' and location.zoneType then
+                local anchor = location.coords or {}
+                anchors[#anchors + 1] = anchor
+                if location.zoneType == 'box' then
+                    local size = location.size or {}
+                    local x, y, z = tonumber(size.x) or 0, tonumber(size.y) or 0, tonumber(size.z) or 0
+                    extent = math.max(extent, math.sqrt(x * x + y * y + z * z) / 2)
+                elseif location.zoneType == 'poly' then
+                    local radius = 0.0
+                    for _, vertex in ipairs(location.points or {}) do
+                        local x = (tonumber(vertex.x) or 0) - (tonumber(anchor.x) or 0)
+                        local y = (tonumber(vertex.y) or 0) - (tonumber(anchor.y) or 0)
+                        local z = (tonumber(vertex.z) or 0) - (tonumber(anchor.z) or 0)
+                        radius = math.max(radius, math.sqrt(x * x + y * y + z * z))
+                    end
+                    extent = math.max(extent, radius + (tonumber(location.thickness) or 0))
+                end
+            else
+                anchors[#anchors + 1] = location
+            end
+        end
+        return anchors, interaction + extent
+    end
 
     local radius = interaction
     if module.zoneType == 'sphere' then
@@ -176,6 +223,25 @@ function State.module(business, index)
     return business.modules[math.floor(index)]
 end
 
+local function snapshotBusiness(business, includePrivate)
+    local modules = business.modules
+    if includePrivate ~= true then
+        modules = {}
+        for index, module in ipairs(business.modules) do
+            local public = {}
+            for key, value in pairs(module) do
+                if key ~= 'webhook' then public[key] = value end
+            end
+            modules[index] = public
+        end
+    end
+
+    return {
+        id = business.id, label = business.label, job = business.job,
+        modules = modules, rev = business.rev,
+    }
+end
+
 ---Definitions as they go over the wire. `rejected` is a server-side diagnostic
 ---and is deliberately not replicated.
 ---@param includePrivate? boolean Only trusted server consumers need module webhooks.
@@ -183,29 +249,33 @@ end
 function State.snapshot(includePrivate)
     local list = {}
     for _, business in pairs(State.businesses) do
-        local modules = business.modules
-        if includePrivate ~= true then
-            modules = {}
-            for index, module in ipairs(business.modules) do
-                local public = {}
-                for key, value in pairs(module) do
-                    if key ~= 'webhook' then public[key] = value end
-                end
-                modules[index] = public
-            end
-        end
-        list[#list + 1] = {
-            id = business.id, label = business.label, job = business.job,
-            modules = modules, rev = business.rev,
-        }
+        list[#list + 1] = snapshotBusiness(business, includePrivate)
     end
     table.sort(list, function(a, b) return a.id < b.id end)
     return list
 end
 
+---@param id string
+---@return table|nil
+function State.snapshotBusiness(id)
+    local business = State.get(id)
+    return business and snapshotBusiness(business) or nil
+end
+
 ---@param target? integer Server id, or nil for everyone.
 function State.broadcast(target)
-    TriggerClientEvent('kora_jobcreator:client:sync', target or -1, State.snapshot())
+    local snapshot = State.snapshot()
+    if target == nil then GlobalState.kora_jobcreator = snapshot end
+    TriggerClientEvent('kora_jobcreator:client:sync', target or -1, snapshot)
+end
+
+---Publish one business edit while retaining a complete GlobalState snapshot for
+---clients that join later. Existing clients receive only the changed business.
+---@param id string
+function State.broadcastBusiness(id)
+    if not State.ready then return end
+    GlobalState.kora_jobcreator = State.snapshot()
+    TriggerClientEvent('kora_jobcreator:client:business', -1, id, State.snapshotBusiness(id))
 end
 
 ---Validates, writes and publishes one business. The single write path.
@@ -223,7 +293,7 @@ function State.persist(raw)
 
     State.businesses[stamp(business).id] = business
     KoraJobCreator.register.business(business)
-    State.broadcast()
+    State.broadcastBusiness(business.id)
     return business
 end
 
@@ -239,7 +309,7 @@ function State.remove(id)
     if not removed then return false, 'Could not delete the business.' end
     KoraJobCreator.register.removeBusiness(business)
     State.businesses[id] = nil
-    State.broadcast()
+    State.broadcastBusiness(id)
     return true
 end
 

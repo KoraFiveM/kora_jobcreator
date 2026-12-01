@@ -6,13 +6,13 @@ sidebar_position: 6
 
 # Crafting
 
-Crafting benches (world modules a staff member or the public interacts with) and useable items (consumed from the inventory, no world presence) both run through one shared transaction, `Crafting.craft`, built on the `Config.recipes` library shared with the client's menu rendering.
+Crafting benches (world modules a staff member or the public interacts with) and useable items (consumed from the inventory, no world presence) both run through one shared transaction, `Crafting.craft`, built on recipes saved privately for each business.
 
 Namespace: `Kora.callback (server)` · Source: `server/crafting.lua`
 
 ## How it works
 
-A crafter holds recipe **ids**, not recipes: either one list on a single anchored bench, or one list per category on a crafter with categories. Each id resolves to the business's own SQL recipe first (see [Recipes and stores](./job-recipes.md)), then to the shared `Config.recipes` library. The client never sends a recipe, only a business id, a module index, a category id and a recipe id; the server looks the recipe up itself.
+A crafter holds recipe **ids**, not recipes: either one list on a single anchored bench, or one list per category on a crafter with categories. Each id resolves only to the business's own SQL recipe (see [Recipes and stores](./job-recipes.md)). The client never sends a recipe, only a business id, a module index, a category id and a recipe id; the server looks the recipe up itself.
 
 Server-side order in `kora_jobcreator:server:craft` (`server/crafting.lua`):
 
@@ -31,20 +31,20 @@ A **`UseableItem`** module either runs a `recipe` (same `Crafting.craft` path, r
 
 | Term | Meaning |
 | --- | --- |
-| State.nearModule | The server-authoritative proximity check (`server/state.lua`): true if the caller is within range of ANY of the given coordinates. For a single bench the radius covers the zone shape plus the module's `distance`; for a category location it is twice the module's `distance` (the location target is a sphere of that radius). |
+| State.nearModule | The server-authoritative proximity check (`server/state.lua`): true if the caller is within range of any saved coordinate. For a single bench the radius covers its zone shape plus the module's `distance`; category locations include their box/polygon extent plus twice the module's `distance`. Prop locations use the same server-side distance check as their entity anchor. |
 | CanCraftItems | A combined pre-flight capacity check against `exports.kora_inventory`, run before any ingredient is actually removed, so the vastly more common failure (not enough room, not enough ingredients) never has to be unwound. |
 
-## Recipe fields (Config.recipes and business recipes)
+## Business recipe fields
 
 Pass an options table as the final argument to a play function. Omit the table or any field to use its default. A `?` after a name means the option is optional.
 
 | Option | Type | Description |
 | --- | --- | --- |
 | `label` | string | Shown in the crafting menu. |
-| `time / progressLabel / completeLabel` | integer / string | `time` (ms) drives the client progress bar; omit for an instant craft. `completeLabel` defaults to an auto-generated message. |
-| `anim` | table | `{ dict, clip, flag }` played for the progress bar's duration. |
+| `time / progressLabel` | integer / string | `time` (ms) drives the client progress bar; omit for an instant craft. The Appshell defaults time to 5000 ms and the label to `Crafting {item.label}`. |
+| `animation` | table | `{ type = 'animation', dict, clip, flag }` or `{ type = 'emote', name }` for the progress bar. The Appshell defaults an animation to `mp_arresting`, `a_uncuff`, flag `47`; animation and emote are optional. |
 | `ingredients / give` | table[] | `{ item, amount }` consumed / produced. Enforced and applied server-side regardless of what the client's progress bar showed. |
-| `levelRequired / xpGained?` | table[] | `{ skill, level }` / `{ skill, xp }` — only enforced/awarded when `Config.skills.enabled` is true. |
+| `levelRequired / xpGained?` | table[] | `{ skill, level }` / `{ skill, xp }` — only enforced/awarded when `Config.skills.enabled` is true. The Appshell lists skills from `kora_skills` and defaults to no skill. |
 
 ## Functions
 
@@ -62,7 +62,7 @@ Runs one recipe for the caller. The older three-argument form `(businessId, modu
 | `categoryId` | string | A category id on that crafter, or `default` for a single bench. |
 | `recipeId` | string | Must be in that category's (or bench's) recipe list. |
 
-**Returns** `true, message` on success (`recipe.completeLabel`, or "You made ..."), otherwise `false` and one of: `'Unknown business.'`, `'Unknown crafting bench.'`, `'You do not work here.'`, `'Unknown crafting station.'`, `'That is not made here.'`, `'Unknown recipe.'`, `'You are not at the bench.'`, `'You need <skill> level <n>.'`, `'That recipe produces nothing.'`, `'You are missing ingredients.'`, `'You do not have room for that.'`. Rate-limited to 20 per 10 s.
+**Returns** `true, message` on success with a generic success message, otherwise `false` and one of: `'Unknown business.'`, `'Unknown crafting bench.'`, `'You do not work here.'`, `'Unknown crafting station.'`, `'That is not made here.'`, `'Unknown recipe.'`, `'You are not at the bench.'`, `'You need <skill> level <n>.'`, `'That recipe produces nothing.'`, `'You are missing ingredients.'`, `'You do not have room for that.'`. Rate-limited to 20 per 10 s.
 
 ```lua
 local ok, message = Kora.callback.trigger('kora_jobcreator:server:craft', 'diner', 6, 'prep', 'salad')
@@ -74,7 +74,7 @@ Returns the recipes one category (or a single bench, `default`) offers, in order
 
 ## Limits and related APIs
 
-Shared `Config.recipes` are static files and need a resource restart to change. Business recipes and crafters are edited in-game and take effect immediately. Skill gating is entirely inert unless `Config.skills.enabled = true` and the integration functions in `config.lua` are backed by a real skills system.
+Recipes are private to each business. Create and edit them in that business’s Appshell; changes take effect immediately. Skill gating is entirely inert unless `Config.skills.enabled = true` and the integration functions in `config.lua` are backed by a real skills system.
 
 ## Related guides
 

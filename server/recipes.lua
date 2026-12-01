@@ -1,18 +1,14 @@
 -- Business recipes.
 --
--- Shared `Config.recipes` are a file-backed library every business can point
--- at. Business recipes are the in-game half: an admin creates them from the
--- console, they are stored in SQL against ONE business, and only that business's
--- crafters and useable items can reference them. A business recipe shadows a
--- shared recipe with the same id inside its own business.
---
--- The client never supplies a recipe to craft. It supplies ids; this file is the
--- lookup the server performs with them.
+-- Recipes are saved in SQL against one business. Only that business's crafters
+-- and useable items can reference them. The client supplies ids; the server
+-- resolves each id from the owning business's private recipe list.
 
 KoraJobCreator = KoraJobCreator or {}
 
 local S = KoraJobCreator.schema
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 
 local Recipes = {}
@@ -20,8 +16,6 @@ KoraJobCreator.recipes = Recipes
 
 ---@type table<string, table<string, table>> businessId -> recipeId -> recipe
 local cache = {}
-
-local function copy(value) return json.decode(json.encode(value)) end
 
 ---@return boolean ok, string|nil err
 function Recipes.load()
@@ -42,8 +36,7 @@ function Recipes.load()
     return true
 end
 
----Resolves a recipe id for a business: its own SQL recipe first, then the
----shared library.
+---Resolves a recipe id from this business's private SQL recipe library.
 ---@param businessId? string
 ---@param id any
 ---@return table|nil recipe, boolean isBusinessRecipe
@@ -52,8 +45,7 @@ function Recipes.get(businessId, id)
     if type(id) ~= 'string' then return nil, false end
     local own = businessId and cache[businessId] and cache[businessId][id]
     if own then return own, true end
-    local shared = Config.recipes[id]
-    return type(shared) == 'table' and shared or nil, false
+    return nil, false
 end
 
 ---@param businessId string
@@ -61,19 +53,9 @@ end
 function Recipes.list(businessId)
     local list = {}
     for id, recipe in pairs(cache[businessId] or {}) do
-        local entry = copy(recipe)
+        local entry = Functions.copy(recipe)
         entry.id = id
         list[#list + 1] = entry
-    end
-    table.sort(list, function(a, b) return a.label:lower() < b.label:lower() end)
-    return list
-end
-
----@return table[] shared recipe ids and labels
-function Recipes.shared()
-    local list = {}
-    for id, recipe in pairs(Config.recipes) do
-        if type(recipe) == 'table' then list[#list + 1] = { id = id, label = recipe.label or id } end
     end
     table.sort(list, function(a, b) return a.label:lower() < b.label:lower() end)
     return list
@@ -107,8 +89,7 @@ local itemsCache
 ---@return boolean
 local function knownItem(name)
     if not itemsCache then
-        local ok, items = pcall(function() return exports.kora_core:getShared('items') end)
-        itemsCache = ok and type(items) == 'table' and items or false
+        itemsCache = Functions.sharedItems() or false
     end
     -- Without an item registry to ask, the inventory itself rejects unknown
     -- items at craft time; refusing every recipe here would be worse.
@@ -128,16 +109,16 @@ local function unknownItems(recipe)
 end
 
 ---@param businessId string
----@param label string
+---@param outputItem string
 ---@return string|nil id
-local function newId(businessId, label)
-    local base = S.slug(label)
+local function newId(businessId, outputItem)
+    local base = S.slug(outputItem)
     if not base then return nil end
     base = base:sub(1, 56)
     local id, suffix = base, 2
     local existing = cache[businessId] or {}
     while existing[id] do
-        id = ('%s_%d'):format(base, suffix)
+        id = ('%s%d'):format(base, suffix)
         suffix = suffix + 1
     end
     return id
@@ -157,8 +138,8 @@ function Recipes.save(business, id, raw)
         id = type(id) == 'string' and id or nil
         if not id or not (cache[business.id] and cache[business.id][id]) then return nil, 'That recipe no longer exists.' end
     else
-        id = newId(business.id, recipe.label)
-        if not id then return nil, 'That name cannot be used as a recipe id.' end
+        id = newId(business.id, recipe.give[1].item)
+        if not id then return nil, 'That produced item cannot be used as a recipe id.' end
     end
 
     local _, writeErr = Kora.sql.execute([[INSERT INTO `kora_jobcreator_business_recipes` (`business`,`id`,`data`) VALUES (?,?,?)
@@ -178,8 +159,7 @@ function Recipes.delete(business, id)
         return false, 'That recipe no longer exists.'
     end
     local usages = Recipes.usages(business, id)
-    -- A shared recipe with the same id would silently take over the reference,
-    -- which is still a different recipe than the one the admin is deleting.
+    -- A recipe cannot be deleted while a business module references it.
     if #usages > 0 then
         return false, ('That recipe is still used by %s.'):format(table.concat(usages, ', '))
     end
@@ -210,9 +190,8 @@ function Recipes.category(module, categoryId)
     if module.crafters then
         for _, category in ipairs(module.crafters) do
             if category.id == categoryId then
-                -- Locations are sphere targets whose radius is the interaction
-                -- distance, so the reachable boundary is twice it (as
-                -- State.moduleBoundary does for a sphere zone).
+                -- Category locations carry entity, box or polygon anchors; the server
+                -- proximity check expands each center by the matching shape's radius.
                 return category.recipes, { coords = category.locations, distance = module.distance * 2 }, category
             end
         end
@@ -230,7 +209,7 @@ local function present(business, ids)
     for _, id in ipairs(ids or {}) do
         local recipe = Recipes.get(business.id, id)
         if recipe then
-            local entry = copy(recipe)
+            local entry = Functions.copy(recipe)
             entry.id = id
             entry.output = entry.give and entry.give[1] or nil
             list[#list + 1] = entry
@@ -255,7 +234,7 @@ Kora.callback.register('kora_jobcreator:server:recipes', function(src, businessI
     if not business then return nil, err end
     local list = Recipes.list(business.id)
     for _, recipe in ipairs(list) do recipe.usages = Recipes.usages(business, recipe.id) end
-    return { business = list, shared = Recipes.shared() }
+    return { business = list }
 end, { rateLimit = { max = 10, window = 10000 } })
 
 Kora.callback.register('kora_jobcreator:server:saveRecipe', function(src, businessId, id, payload)

@@ -1,4 +1,4 @@
--- Point of sale: the customer-facing shop, the employee-facing intake stash,
+-- Point of sale: the customer-facing shelf, employee Appshell stocking,
 -- pricing policy, and where the money from a sale ends up.
 --
 -- Stock itself is NOT stored by this resource. kora_inventory already owns a shop
@@ -9,6 +9,7 @@
 KoraJobCreator = KoraJobCreator or {}
 
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 local Staff = KoraJobCreator.staff
 
@@ -25,9 +26,47 @@ Pos.shops = shops
 
 ---@type table<string, table<string, integer>> shopId -> item -> remembered price
 local remembered = {}
+local businessPrices = {}
+local savingPrices = {}
 
 ---@type table<string, true> shops with an intake in flight
 local intaking = {}
+
+---@type table<string, true> shops with a direct stock transfer in flight
+local stocking = {}
+
+-- Checkout and repricing also replace the inventory's shelf snapshot.
+local writingShelf = {}
+
+local function shelfBusy(shopId)
+    return writingShelf[shopId] or stocking[shopId] or intaking[shopId]
+end
+
+local function withShelfWrite(shopId, callback)
+    if shelfBusy(shopId) then return false, 'The shop is busy. Try again.' end
+    writingShelf[shopId] = true
+    local called, result, err = pcall(callback)
+    writingShelf[shopId] = nil
+
+    if not called then
+        Kora.logging.error('pos.shelf_write_failed', 'Shop shelf operation failed unexpectedly', {
+            shopId = shopId, error = tostring(result),
+        })
+        return false, 'The shop could not complete that request.'
+    end
+    return result, err
+end
+
+local function finiteNumber(value)
+    local number = tonumber(value)
+    if not number or number ~= number or number == math.huge or number == -math.huge then return nil end
+    return number
+end
+
+local function closedShopHasCapacity(business)
+    local maximum = math.max(0, math.floor(tonumber(Config.MaxEmployeesForClosedShop) or 1))
+    return Staff.countFor(business.id) < maximum
+end
 
 ---The stash goods are dropped into before they reach the shelf.
 ---@param shopId string
@@ -69,12 +108,57 @@ local function fixedPrices(module)
     return fixed, restricted
 end
 
+function Pos.salesItems(business)
+    for _, module in ipairs(business.modules or {}) do
+        if module.moduleType == 'SalesItems' then return module.items or {} end
+    end
+    return {}
+end
+
+local function maxSalePrice()
+    return math.min(Config.pos.maxPrice, Config.payment.maxAmount)
+end
+
+function Pos.salePrice(business, itemName)
+    local prices = businessPrices[business.id]
+    if prices and prices[itemName] then return prices[itemName] end
+
+    for _, module in ipairs(business.modules or {}) do
+        if module.moduleType == 'POS' then
+            local record = shops[module.id]
+            if record and record.businessId == business.id then
+                local price = record.fixed[itemName]
+                if type(price) == 'number' and price > 0 and price <= maxSalePrice() then return price end
+            end
+        end
+    end
+end
+
+function Pos.salesPriceList(business)
+    local definitions = Functions.sharedItems() or {}
+    local rows = {}
+    for _, item in ipairs(Pos.salesItems(business)) do
+        local definition = definitions[item]
+        rows[#rows + 1] = { name = item, label = definition and definition.label or item,
+            price = Pos.salePrice(business, item) }
+    end
+    table.sort(rows, function(a, b)
+        local left, right = a.label:lower(), b.label:lower()
+        if left == right then return a.name < b.name end
+        return left < right
+    end)
+    return rows
+end
+
 ---@param shopId string
 ---@param itemName string
 ---@return integer|nil price, boolean isFixed
 function Pos.priceFor(shopId, itemName)
     local record = shops[shopId]
     if not record then return nil, false end
+    local business = State.get(record.businessId)
+    local sharedPrice = business and Pos.salePrice(business, itemName)
+    if sharedPrice then return sharedPrice, false end
     local fixed = record.fixed[itemName]
     if type(fixed) == 'number' then return fixed, true end
     local stored = remembered[shopId] and remembered[shopId][itemName]
@@ -104,23 +188,25 @@ function Pos.accepts(shopId, itemName)
     return record.fixed[itemName] ~= nil
 end
 
----@param shopId string
----@param itemName string
----@param price integer
-local function rememberPrice(shopId, itemName, price)
-    remembered[shopId] = remembered[shopId] or {}
-    remembered[shopId][itemName] = price
-    Kora.sql.executeAsync([[INSERT INTO `kora_jobcreator_prices` (`shop`,`item`,`price`) VALUES (?,?,?)
-        ON DUPLICATE KEY UPDATE `price` = VALUES(`price`)]], { shopId, itemName, price }, function() end)
-end
-
 local function loadPrices()
-    local rows = Kora.sql.query('SELECT `shop`, `item`, `price` FROM `kora_jobcreator_prices`')
-    remembered = {}
+    local rows, err = Kora.sql.query('SELECT `shop`, `item`, `price` FROM `kora_jobcreator_prices`')
+    if err then return false, err end
+    local shared, sharedErr = Kora.sql.query('SELECT `business`, `item`, `price` FROM `kora_jobcreator_sale_prices`')
+    if sharedErr then return false, sharedErr end
+
+    remembered, businessPrices = {}, {}
     for _, row in ipairs(rows or {}) do
         remembered[row.shop] = remembered[row.shop] or {}
         remembered[row.shop][row.item] = math.floor(tonumber(row.price) or 0)
     end
+    for _, row in ipairs(shared or {}) do
+        local price = math.tointeger(tonumber(row.price) or 0)
+        if price and price > 0 and price <= maxSalePrice() then
+            businessPrices[row.business] = businessPrices[row.business] or {}
+            businessPrices[row.business][row.item] = price
+        end
+    end
+    return true
 end
 Pos.loadPrices = loadPrices
 
@@ -152,26 +238,6 @@ function Pos.debit(job, amount, reason)
     ---@type KoraBossMenuLedgerExports
     local bossMenu = exports.kora_bossmenu
     return bossMenu:removeBusinessMoney(job, amount, reason)
-end
-
-local function addBoundary(record, module)
-    local coords, distance = State.moduleBoundary(module)
-    for _, point in ipairs(coords) do
-        local duplicate = false
-        for _, existing in ipairs(record.coords) do
-            if existing.x == point.x and existing.y == point.y and existing.z == point.z then
-                existing.distance = math.max(existing.distance or 0, distance)
-                duplicate = true
-                break
-            end
-        end
-        if not duplicate then
-            record.coords[#record.coords + 1] = {
-                x = point.x, y = point.y, z = point.z, w = point.w, distance = distance,
-            }
-        end
-    end
-    record.distance = math.max(record.distance or 0, distance)
 end
 
 ---@param businessId string
@@ -213,20 +279,7 @@ function Pos.register(business, module)
         }
         shops[module.id] = record
     end
-    addBoundary(record, module)
-
-    local function shopAccess(src)
-        local record = shops[module.id]
-        if not record then return false, 'this till is closed' end
-        local currentBusiness = State.get(record.businessId)
-        if not currentBusiness then return false, 'this business is closed' end
-        -- Only a closed shop has a customer shelf. A staffed till sells through
-        -- itemized payments, so its shop inventory is never opened directly.
-        if not record.module.closedShop then return false, 'a member of staff will serve you' end
-        if State.worksFor(src, currentBusiness.job) then return true end
-        if Staff.countFor(currentBusiness.id) > 0 then return false, 'a member of staff will serve you' end
-        return true
-    end
+    Functions.addBoundary(record, module)
 
     exports.kora_inventory:RegisterShop(module.id, {
         label = record.module.label or business.label,
@@ -235,7 +288,8 @@ function Pos.register(business, module)
         currency = record.module.currency,
         coords = record.coords,
         distance = record.distance,
-        access = shopAccess,
+        -- The shelf persists in inventory, while all customer checkout is handled by Appshell.
+        access = function() return false end,
     })
 
     -- Job-locked: the intake stash is where unsold company goods sit, so it is
@@ -292,75 +346,65 @@ local function slotFor(items, name, info, price, stocker, slots)
     return nil
 end
 
----Moves everything in a till's intake stash onto its shelf.
----
----Prices are resolved FIRST, because asking the employee for one yields, and
----anything can happen to a stash across a yield. The stash is then re-read and
----the move itself runs to completion without yielding, so an item can never be
----both left in the stash and put on the shelf.
+---Legacy intake-stash compatibility. Only items with a known shop price
+---are transferred, and item metadata is not copied onto the shelf.
 ---@param src integer
 ---@param shopId string
 function Pos.intake(src, shopId)
     local record = shops[shopId]
-    if not record or intaking[shopId] then return end
+    if not record then return end
     local business, module = Pos.context(shopId)
     if not business then return end
     local allowed = State.employeeAt(src, business, record)
     if not allowed then return end
-    -- Closing an inventory by disconnecting also fires sessionClosed. Asking a
-    -- player who is gone for a price would just burn the callback timeout.
-    local player = exports.kora_core:getPlayerData(src)
-    if not player then return end
-    local stocker = type(player.citizenid) == 'string' and player.citizenid or nil
-
-    local staged = exports.kora_inventory:GetStashItems(stockId(shopId)) or {}
-    if not next(staged) then return end
+    -- Closing an inventory by disconnecting also fires sessionClosed. Do not
+    -- process a stale player session.
+    if not exports.kora_core:getPlayerData(src) or shelfBusy(shopId) then return end
 
     intaking[shopId] = true
+    local staged = exports.kora_inventory:GetStashItems(stockId(shopId)) or {}
+    if not next(staged) then
+        intaking[shopId] = nil
+        return
+    end
 
+    local remaining = exports.kora_inventory:GetStashItems(stockId(shopId)) or {}
+    local shelf = exports.kora_inventory:GetShopItems(shopId) or {}
     local prices, rejected = {}, {}
-    for _, item in pairs(staged) do
+
+    for _, item in pairs(remaining) do
         local name = item.name
         if prices[name] == nil and rejected[name] == nil then
             if not Pos.accepts(shopId, name) then
                 rejected[name] = true
             else
-                local price, isFixed = Pos.priceFor(shopId, name)
-                if not price and not isFixed then
-                    local answer = Kora.callback.trigger(src, 'kora_jobcreator:client:setPrice', {
-                        item = name, label = item.label or name, max = Config.pos.maxPrice,
-                    })
-                    price = tonumber(answer)
-                    price = price and math.floor(price) or nil
-                    if price and (price < 0 or price > Config.pos.maxPrice) then price = nil end
-                    if price then rememberPrice(shopId, name, price) end
+                local price = Pos.priceFor(shopId, name)
+                if price == nil then
+                    for _, stocked in pairs(shelf) do
+                        if stocked.name == name then
+                            price = finiteNumber(stocked.price)
+                            if price ~= nil then break end
+                        end
+                    end
                 end
-                if price then prices[name] = price else rejected[name] = true end
+                if price ~= nil then prices[name] = price else rejected[name] = true end
             end
         end
     end
 
-    -- No yields past this point until the move is committed.
-    local remaining = exports.kora_inventory:GetStashItems(stockId(shopId)) or {}
-    local shelf = exports.kora_inventory:GetShopItems(shopId) or {}
+    -- No player prompt/yield occurs between the shelf snapshot and its write.
     local moved, commissionBase = {}, 0
 
     for slot, item in pairs(remaining) do
         local price = prices[item.name]
         if price then
-            local target = slotFor(shelf, item.name, item.info, price, stocker, module.shopSlots)
+            local target = slotFor(shelf, item.name, nil, price, nil, module.shopSlots)
             if target then
                 local existing = shelf[target]
                 shelf[target] = {
                     name = item.name,
                     amount = (existing and existing.amount or 0) + item.amount,
-                    info = item.info, price = price,
-                    -- Durable, server-only attribution. kora_inventory strips this
-                    -- from views and purchased item metadata, but returns it in
-                    -- the committed purchase audit for post-sale commission.
-                    serverData = existing and existing.serverData or {
-                        kora_jobcreator = { business = business.id, shop = shopId, stocker = stocker },
-                    },
+                    price = price,
                 }
                 remaining[slot] = nil
                 moved[item.name] = (moved[item.name] or 0) + item.amount
@@ -372,7 +416,7 @@ function Pos.intake(src, shopId)
     if not next(moved) then
         intaking[shopId] = nil
         if next(rejected) then
-            Kora.notify.send(src, { title = Config.notifyTitle, message = 'This till does not stock those items.', type = 'error' })
+            Kora.notify.send(src, { title = Config.notifyTitle, message = 'Some items could not be stocked. Check accepted items and configured shop prices.', type = 'error' })
         end
         return
     end
@@ -399,14 +443,12 @@ function Pos.intake(src, shopId)
 
     Kora.notify.send(src, {
         title = Config.notifyTitle,
-        message = module.commission > 0
-            and ('Stocked %s. Commission is paid as this stock sells.'):format(table.concat(summary, ', '))
-            or ('Stocked %s.'):format(table.concat(summary, ', ')),
+        message = ('Stocked %s.'):format(table.concat(summary, ', ')),
         type = 'success',
     })
 
     if next(rejected) then
-        Kora.notify.send(src, { title = Config.notifyTitle, message = 'Some items were left behind: this till does not stock them.', type = 'warning' })
+        Kora.notify.send(src, { title = Config.notifyTitle, message = 'Some items were left behind because the till does not accept them or has no shop price configured.', type = 'warning' })
     end
 
     Logs.record(business, {
@@ -414,13 +456,11 @@ function Pos.intake(src, shopId)
         message = ('Stocked %s into %s.'):format(table.concat(summary, ', '), module.label or shopId),
         fields = {
             { name = 'Retail value', value = ('$%d'):format(commissionBase), inline = true },
-            { name = 'Commission paid', value = '$0 (pending sale)', inline = true },
         },
     })
 end
 
----Intake runs when the employee closes the stash, not on every item they drop
----in, so a restock is one price prompt per item type instead of one per drag.
+---Legacy stash closure handler; the current Stock Shop flow uses Appshell.
 AddEventHandler('kora_inventory:server:sessionClosed', function(src, session)
     local shopId = shopIdFromStockKey(session and session.secondary)
     if not shopId then return end
@@ -436,20 +476,14 @@ exports.kora_inventory:RegisterHook('swapItems', function(payload)
     return false
 end, { typeFilter = { stash = true } })
 
----Sales are credited from kora_inventory's own post-commit audit event, not from a
----`buyItem` hook: a hook fires BEFORE the purchase is locked and committed, so
----crediting there would pay the business for a sale that could still fail on
----weight, funds or a stale revision.
-AddEventHandler('kora_inventory:server:audit', function(action, src, details)
-    if action ~= 'purchase' or type(details) ~= 'table' then return end
-    local business, module = Pos.context(details.shop)
-    if not business then return end
+---Credit and log sales after the customer has received the purchased items.
+local function settleSale(src, business, module, details)
 
     local gross = math.floor(tonumber(details.price) or 0)
     -- A closed shop sells while nobody is working, so it pays no sold-stock
-    -- commission; `Config.pos.closedShopCut` of the sale is withheld instead.
+    -- commission; `Config.ClosedShop` of the sale is withheld instead.
     local closed = module.closedShop == true
-    local rate = closed and (tonumber(Config.pos.closedShopCut) or 0) * 100 or module.tax
+    local rate = closed and (tonumber(Config.ClosedShop) or 0) * 100 or module.tax
     rate = math.min(math.max(rate, 0), 100)
     local tax = math.floor(gross * (rate / 100))
     local net = gross - tax
@@ -496,82 +530,362 @@ AddEventHandler('kora_inventory:server:audit', function(action, src, details)
             { name = 'To business', value = ('$%d'):format(toBusiness), inline = true },
         },
     })
+end
+
+AddEventHandler('kora_inventory:server:audit', function(action, src, details)
+    if action ~= 'purchase' or type(details) ~= 'table' then return end
+    local business, module = Pos.context(details.shop)
+    if business then settleSale(src, business, module, details) end
 end)
 
 local function tillContext(src, shopId, requireBoss)
-    local record = shops[shopId]
+    local record = type(shopId) == 'string' and shops[shopId] or nil
     if not record then return nil, nil, 'Unknown till.' end
     local business = State.get(record.businessId)
     if not business then return nil, nil, 'Unknown business.' end
     if requireBoss then
-        if not State.canManage(src, business) then return nil, nil, 'Only a boss can do that.' end
-        if not State.nearModule(src, record) then return nil, nil, 'You are too far away.' end
-    else
-        local allowed, accessErr = State.employeeAt(src, business, record)
-        if not allowed then return nil, nil, accessErr end
+        if record.module.closedShop then return nil, nil, 'Use a staffed till to adjust prices.' end
+        if not State.isBoss(src, business.job) then return nil, nil, 'Only a boss of this job can adjust prices.' end
     end
+    local allowed, accessErr = State.employeeAt(src, business, record)
+    if not allowed then return nil, nil, accessErr end
     return business, record.module
 end
 
-Kora.callback.register('kora_jobcreator:server:openShop', function(src, shopId)
-    local record = shops[shopId]
-    if not record then return false, 'Unknown till.' end
-    if not record.module.closedShop then return false, 'A member of staff will serve you.' end
+local function customerShopContext(src, shopId)
+    local record = type(shopId) == 'string' and shops[shopId] or nil
+    if not record then return nil, nil, 'Unknown shop.' end
+    if not record.module.closedShop then return nil, nil, 'A member of staff will serve you.' end
+
     local business = State.get(record.businessId)
-    if not business then return false, 'This business is closed.' end
-    if not State.worksFor(src, business.job) and Staff.countFor(business.id) > 0 then
-        return false, 'A member of staff will serve you.'
+    if not business then return nil, nil, 'This business is closed.' end
+    if not closedShopHasCapacity(business) then
+        return nil, nil, 'There are too many employees in the business to open the shop.'
     end
-    return exports.kora_inventory:OpenInventory(src, record.module.id, { type = 'shop', id = record.module.id })
-end, { rateLimit = { max = 10, window = 10000 } })
+    if not State.nearModule(src, record) then
+        return nil, nil, 'You are too far away from this shop.'
+    end
+
+    return record, business
+end
+
+local function shelfPrice(item)
+    local price = math.tointeger(finiteNumber(item.price or 0) or -1)
+    if price and price >= 0 then return price end
+end
+
+local function shelfGroups(shelf)
+    local groups = {}
+    for key, item in pairs(shelf) do
+        local slot = math.tointeger(tonumber(key) or 0)
+        local amount = type(item) == 'table' and math.tointeger(tonumber(item.amount) or 0)
+        if slot and slot > 0 and amount and amount > 0 and type(item.name) == 'string' then
+            local group = groups[item.name] or { amount = 0, slots = {} }
+            group.amount = group.amount + amount
+            group.slots[#group.slots + 1] = { key = key, slot = slot, item = item, amount = amount }
+            groups[item.name] = group
+        end
+    end
+    for _, group in pairs(groups) do
+        table.sort(group.slots, function(a, b) return a.slot < b.slot end)
+    end
+    return groups
+end
+
+local function customerPrice(shopId, itemName, group)
+    return Pos.priceFor(shopId, itemName) or shelfPrice(group.slots[1].item)
+end
+
+local function customerShopCatalog(src, shopId)
+    local record, business, err = customerShopContext(src, shopId)
+    if not record then return nil, err end
+
+    local stock, stockErr = exports.kora_inventory:GetShopItems(shopId)
+    if type(stock) ~= 'table' then
+        return nil, stockErr or 'Could not load this shop.'
+    end
+
+    local items = {}
+    for name, group in pairs(shelfGroups(stock)) do
+        local price = customerPrice(shopId, name, group)
+        if price then
+            local definition = Kora.shared.get('items', name)
+            items[#items + 1] = {
+                name = name,
+                label = (definition and definition.label) or name,
+                amount = group.amount,
+                price = price,
+            }
+        end
+    end
+    table.sort(items, function(a, b)
+        local left, right = a.label:lower(), b.label:lower()
+        if left == right then return a.name < b.name end
+        return left < right
+    end)
+
+    return {
+        shopId = shopId,
+        label = record.module.label or business.label,
+        items = items,
+    }
+end
+
+Kora.callback.register('kora_jobcreator:server:openShop', customerShopCatalog, {
+    rateLimit = { max = 10, window = 10000 },
+})
+
+local function purchaseShelfItem(src, shopId, itemName, amount, account, shownPrice)
+    local record, business, accessErr = customerShopContext(src, shopId)
+    if not record then return false, accessErr end
+
+    local shelf, shelfErr = exports.kora_inventory:GetShopItems(shopId)
+    if type(shelf) ~= 'table' then return false, shelfErr or 'Could not read the shop shelf.' end
+    local group = shelfGroups(shelf)[itemName]
+    if not group or group.amount < amount then return false, 'That quantity is no longer in stock.' end
+
+    local price = customerPrice(shopId, itemName, group)
+    if not price or price ~= shownPrice then
+        return false, 'That price changed. Review the updated shop before buying.'
+    end
+    if price > math.maxinteger // amount then return false, 'The purchase total is too large.' end
+
+    local total, remaining = price * amount, amount
+    for _, row in ipairs(group.slots) do
+        if remaining == 0 then break end
+        local take = math.min(remaining, row.amount)
+        row.item.amount = row.amount - take
+        shelf[row.key] = row.item.amount > 0 and row.item or nil
+        remaining = remaining - take
+    end
+    local reserved, reserveErr = exports.kora_inventory:SetShopItems(shopId, shelf)
+    if not reserved then return false, reserveErr or 'Could not reserve that item.' end
+
+    local purchased, purchaseErr = Functions.purchaseFromAccount(
+        src, itemName, amount, account, total, 'kora_jobcreator-closed-shop'
+    )
+    if not purchased then
+        for _, row in ipairs(group.slots) do
+            row.item.amount = row.amount
+            shelf[row.key] = row.item
+        end
+        local called, restored, restoreErr = pcall(function()
+            return exports.kora_inventory:SetShopItems(shopId, shelf)
+        end)
+        if not called or not restored then
+            Kora.logging.error('pos.shelf_restore_failed', 'Could not return reserved stock to the shop', {
+                shopId = shopId, item = itemName, amount = amount, error = tostring(restoreErr or restored),
+            })
+        end
+        return false, purchaseErr
+    end
+
+    local settled, saleErr = pcall(settleSale, src, business, record.module, {
+        shop = shopId, item = itemName, amount = amount, price = total,
+    })
+    if not settled then
+        Kora.logging.error('pos.sale_settlement_failed', 'Could not settle a completed shop purchase', {
+            shopId = shopId, playerId = src, error = tostring(saleErr),
+        })
+    end
+    return true, 'Purchase complete.'
+end
+
+Kora.callback.register('kora_jobcreator:server:purchaseShopItem', function(src, shopId, item, amount, account, price)
+    if type(shopId) ~= 'string' or not shops[shopId] then return false, 'Unknown shop.' end
+
+    amount = math.tointeger(finiteNumber(amount) or 0)
+    if type(item) ~= 'string' or not amount or amount < 1 then
+        return false, 'Choose a valid item and quantity.'
+    end
+    if account ~= 'cash' and account ~= 'bank' then
+        return false, 'Choose cash or card.'
+    end
+
+    return withShelfWrite(shopId, function()
+        return purchaseShelfItem(src, shopId, item, amount, account, price)
+    end)
+end, { rateLimit = { max = 20, window = 10000 } })
 
 Kora.callback.register('kora_jobcreator:server:openStock', function(src, shopId)
-    local _, module, err = tillContext(src, shopId)
-    if err then return false, err end
-    if not module.closedShop then return false, 'Only a closed shop is restocked.' end
-    return exports.kora_inventory:stashOpen(src, stockId(shopId))
-end, { rateLimit = { max = 10, window = 10000 } })
-
----The current shelf, as a boss-facing price list.
-Kora.callback.register('kora_jobcreator:server:tillPrices', function(src, shopId)
-    local _, module, err = tillContext(src, shopId, true)
+    local business, module, err = tillContext(src, shopId)
     if err then return nil, err end
+    if not module.closedShop then return nil, 'Only a closed shop can be stocked.' end
+
+    local inventory = exports.kora_inventory:GetInventory(src) or {}
     local shelf = exports.kora_inventory:GetShopItems(shopId) or {}
-    local rows = {}
-    for slot, item in pairs(shelf) do
-        local _, isFixed = Pos.priceFor(shopId, item.name)
-        rows[#rows + 1] = {
-            slot = slot, name = item.name, label = item.label or item.name,
-            amount = item.amount, price = item.price, fixed = isFixed,
-        }
+    local shelfPrices = {}
+    for _, stocked in pairs(shelf) do
+        if type(stocked.name) == 'string' and shelfPrices[stocked.name] == nil then
+            shelfPrices[stocked.name] = finiteNumber(stocked.price)
+        end
     end
-    table.sort(rows, function(a, b) return a.slot < b.slot end)
-    return { shop = shopId, label = module.label, max = Config.pos.maxPrice, items = rows }
+
+    local items = {}
+    for slot, item in pairs(inventory) do
+        local inventorySlot = type(item) == 'table' and (tonumber(item.slot) or tonumber(slot)) or nil
+        if inventorySlot and inventorySlot > 0 and type(item.name) == 'string'
+            and (tonumber(item.amount) or 0) > 0 and Pos.accepts(shopId, item.name) then
+            local definition = Kora.shared.get('items', item.name)
+            local price = Pos.priceFor(shopId, item.name)
+            if price == nil then price = shelfPrices[item.name] end
+            items[#items + 1] = {
+                slot = inventorySlot,
+                name = item.name,
+                label = item.label or (definition and definition.label) or item.name,
+                amount = math.floor(tonumber(item.amount) or 0),
+                price = price,
+            }
+        end
+    end
+    table.sort(items, function(a, b)
+        local left, right = (a.label or a.name):lower(), (b.label or b.name):lower()
+        if left == right then return a.slot < b.slot end
+        return left < right
+    end)
+
+    return {
+        shopId = shopId,
+        label = module.label or business.label,
+        items = items,
+    }
 end, { rateLimit = { max = 10, window = 10000 } })
 
-Kora.callback.register('kora_jobcreator:server:setTillPrice', function(src, shopId, slot, price)
-    local business, module, err = tillContext(src, shopId, true)
+Kora.callback.register('kora_jobcreator:server:stockItem', function(src, shopId, slot, amount)
+    local business, module, err = tillContext(src, shopId)
     if err then return false, err end
+    if not module.closedShop then return false, 'Only a closed shop can be stocked.' end
+    if shelfBusy(shopId) then return false, 'The shop is busy. Try again.' end
 
-    slot = math.floor(tonumber(slot) or 0)
-    price = math.floor(tonumber(price) or -1)
-    if price < 0 or price > Config.pos.maxPrice then return false, 'That price is out of range.' end
+    slot = finiteNumber(slot)
+    amount = finiteNumber(amount)
+    if not slot or slot < 1 or slot ~= math.floor(slot) or not amount or amount < 1 or amount ~= math.floor(amount) then
+        return false, 'Enter a valid item and whole-number quantity.'
+    end
 
-    local shelf = exports.kora_inventory:GetShopItems(shopId) or {}
-    local item = shelf[slot]
-    if not item then return false, 'That slot is empty.' end
+    stocking[shopId] = true
+    local function finish(ok, message)
+        stocking[shopId] = nil
+        return ok, message
+    end
 
-    local _, isFixed = Pos.priceFor(shopId, item.name)
-    if isFixed then return false, 'That item has a fixed price.' end
+    local item = exports.kora_inventory:GetItemBySlot(src, slot)
+    if type(item) ~= 'table' or type(item.name) ~= 'string' or amount > (tonumber(item.amount) or 0) then
+        return finish(false, 'That item or quantity is no longer available in your inventory.')
+    end
+    if not Pos.accepts(shopId, item.name) then
+        return finish(false, 'This shop does not sell that item.')
+    end
 
-    item.price = price
-    local ok, writeErr = exports.kora_inventory:SetShopItems(shopId, shelf)
-    if not ok then return false, writeErr or 'Could not update the price.' end
-    rememberPrice(shopId, item.name, price)
+    local price = Pos.priceFor(shopId, item.name)
+    local shelf, shelfErr = exports.kora_inventory:GetShopItems(shopId)
+    if type(shelf) ~= 'table' then
+        return finish(false, shelfErr or 'Could not read the shop shelf.')
+    end
+    if price == nil then
+        for _, stocked in pairs(shelf) do
+            if stocked.name == item.name then
+                price = finiteNumber(stocked.price)
+                if price ~= nil then break end
+            end
+        end
+    end
+    if price == nil then
+        return finish(false, 'This item has no shop price configured. Ask a manager to configure its price before stocking it.')
+    end
 
+    local group = shelfGroups(shelf)[item.name]
+    local targetSlot = group and group.slots[1].key
+        or slotFor(shelf, item.name, nil, price, nil, module.shopSlots or Config.pos.shopSlots)
+    if not targetSlot then return finish(false, 'The shop shelf is full.') end
+    local existing = shelf[targetSlot]
+    shelf[targetSlot] = {
+        name = item.name,
+        amount = (existing and existing.amount or 0) + amount,
+        price = price,
+    }
+
+    local currentItem = exports.kora_inventory:GetItemBySlot(src, slot)
+    if type(currentItem) ~= 'table' or currentItem.name ~= item.name
+        or amount > (tonumber(currentItem.amount) or 0) then
+        return finish(false, 'That inventory stack changed. Refresh the stock list and try again.')
+    end
+
+    local removed, removeErr = exports.kora_inventory:RemoveItem(
+        src, item.name, amount, slot, 'closed-shop-stock'
+    )
+    if not removed then
+        return finish(false, removeErr or 'Could not remove that item from your inventory.')
+    end
+
+    local saved, saveErr = exports.kora_inventory:SetShopItems(shopId, shelf)
+    if not saved then
+        local restored, restoreErr = exports.kora_inventory:AddItem(
+            src, item.name, amount, slot, item.info, 'closed-shop-stock-rollback'
+        )
+        if not restored then
+            Kora.logging.error('pos.stock_rollback_failed', 'Stock shelf write and inventory rollback both failed', {
+                shopId = shopId, player = src, item = item.name, amount = amount,
+                shelfError = tostring(saveErr), restoreError = tostring(restoreErr),
+            })
+            return finish(false, 'The shelf rejected the stock and your item could not be restored. Contact an administrator.')
+        end
+        return finish(false, saveErr or 'Could not add that item to the shop shelf.')
+    end
+
+    local detail = ('Deposited %dx %s into %s.'):format(
+        amount, item.label or item.name, module.label or shopId
+    )
+    stocking[shopId] = nil
+    Logs.record(business, {
+        category = 'stock', src = src, amount = price * amount, webhook = module.webhook,
+        message = detail,
+        fields = {
+            { name = 'Retail value', value = ('$%d'):format(price * amount), inline = true },
+            { name = 'Unit price', value = ('$%d'):format(price), inline = true },
+        },
+    })
+
+    return true, detail
+end, { rateLimit = { max = 20, window = 10000 } })
+
+Kora.callback.register('kora_jobcreator:server:tillPrices', function(src, shopId)
+    local business, _, err = tillContext(src, shopId, true)
+    if not business then return nil, err end
+    return { label = business.label, max = maxSalePrice(), items = Pos.salesPriceList(business) }
+end, { rateLimit = { max = 10, window = 10000 } })
+
+Kora.callback.register('kora_jobcreator:server:setTillPrice', function(src, shopId, item, price)
+    local business, module, err = tillContext(src, shopId, true)
+    if not business then return false, err end
+
+    price = math.tointeger(finiteNumber(price) or 0)
+    if not price or price < 1 or price > maxSalePrice() then return false, 'That price is out of range.' end
+    local allowed = false
+    for _, name in ipairs(Pos.salesItems(business)) do
+        if name == item then allowed = true; break end
+    end
+    if not allowed then return false, 'That item is not on this business’s Sales Items list.' end
+    if savingPrices[business.id] then return false, 'A price is already being saved. Try again.' end
+
+    savingPrices[business.id] = true
+    local called, result, writeErr = pcall(function()
+        return Kora.sql.execute([[INSERT INTO `kora_jobcreator_sale_prices` (`business`,`item`,`price`) VALUES (?,?,?)
+            ON DUPLICATE KEY UPDATE `price` = VALUES(`price`)]], { business.id, item, price })
+    end)
+    savingPrices[business.id] = nil
+    if not called or writeErr or result == nil or result == false then
+        Kora.logging.error('pos.price_save_failed', 'Could not persist a business price', {
+            businessId = business.id, item = item, error = tostring(writeErr or result),
+        })
+        return false, 'Could not save that price.'
+    end
+
+    businessPrices[business.id] = businessPrices[business.id] or {}
+    businessPrices[business.id][item] = price
     Logs.record(business, {
         category = 'admin', src = src, amount = price, webhook = module.webhook,
-        message = ('Set the price of %s to $%d at %s.'):format(item.name, price, module.label or shopId),
+        message = ('Set the business price of %s to $%d.'):format(item, price),
     })
     return true
 end, { rateLimit = { max = 20, window = 10000 } })

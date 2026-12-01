@@ -1,11 +1,8 @@
 -- Crafting benches and useable items.
 --
--- The client never sends a recipe. It sends a business id, a module index, a
--- crafter category and a recipe id, and the server looks the recipe up itself
--- (the business's own SQL recipes, then the shared config library). A client
--- that lies about any of them gets a rejection, not a recipe of its own design
--- -- the progress bar it just played is a presentation detail, and the
--- ingredient check happens here regardless.
+-- The client sends only a business id, module index, crafter category and
+-- recipe id. The server resolves the recipe from that business's private SQL
+-- recipes and checks ingredients and capacity before changing inventory.
 
 KoraJobCreator = KoraJobCreator or {}
 
@@ -132,7 +129,7 @@ function Crafting.craft(src, recipe, business)
             message = ('Crafted %s.'):format(table.concat(given, ', ')),
         })
     end
-    return true, recipe.completeLabel or ('You made %s.'):format(table.concat(given, ', '))
+    return true, ('You made %s.'):format(table.concat(given, ', '))
 end
 
 ---Accepts `(businessId, moduleIndex, categoryId, recipeId)`. The older

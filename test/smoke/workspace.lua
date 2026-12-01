@@ -22,7 +22,7 @@ local players = {
     [3] = { citizenid = 'C', job = { name = 'unemployed', grade = { level = 0 } } },
 }
 local items = { lettuce = { name = 'lettuce', label = 'Lettuce' }, salad = { name = 'salad', label = 'Salad' },
-    bread = { name = 'bread', label = 'Bread' } }
+    bread = { name = 'bread', label = 'Bread' }, toast = { name = 'toast', label = 'Toast' } }
 local staffCount = 0
 
 env.json = codec
@@ -120,7 +120,7 @@ H.rejects(unknownId, unknownErr, 'a recipe output must be a registered item')
 local saladId = call(1, 'saveRecipe', 'diner', nil, {
     label = 'Salad', time = 1000, ingredients = { { item = 'lettuce', amount = 2 } }, give = { { item = 'salad' } } })
 H.equal(saladId, 'salad', 'an admin creates a business recipe')
-H.equal(call(1, 'saveRecipe', 'diner', nil, { label = 'Salad', give = { { item = 'salad' } } }), 'salad_2',
+H.equal(call(1, 'saveRecipe', 'diner', nil, { label = 'Salad', give = { { item = 'salad' } } }), 'salad2',
     'a second recipe with the same name gets its own id')
 H.ok(sqlWrites[#sqlWrites].sql:find('kora_jobcreator_business_recipes', 1, true), 'recipes are written to their own table')
 H.equal(#call(1, 'recipes', 'diner').business, 2, 'the recipe list is per business')
@@ -132,7 +132,7 @@ H.ok(call(1, 'saveModule', 'diner', 3, kitchen), 'a category recipe assignment s
 local okDelete, deleteErr = call(1, 'deleteRecipe', 'diner', 'salad')
 H.nope(okDelete, 'a recipe in use cannot be deleted')
 H.ok(deleteErr:find('Kitchen / Prep', 1, true), 'the refusal names where it is used')
-H.ok(call(1, 'deleteRecipe', 'diner', 'salad_2'), 'an unused recipe can be deleted')
+H.ok(call(1, 'deleteRecipe', 'diner', 'salad2'), 'an unused recipe can be deleted')
 
 -- Crafting ------------------------------------------------------------------
 H.equal(call(3, 'benchRecipes', 'diner', 3, 'prep'), nil, 'an outsider cannot read bench recipes')
@@ -227,19 +227,21 @@ local function act(actionId, itemId, value)
     for key, value in pairs(result and result.update or {}) do app[key] = value end
     return result
 end
-local function tab(id)
-    for _, view in ipairs(app.navigation) do
-        for _, entry in ipairs(view.tabs or {}) do if entry.id == id then return entry end end
-    end
+local function page(id)
+    for _, view in ipairs(app.navigation) do if view.id == id then return view end end
 end
 act('businesses:select', 'diner')
-for _, id in ipairs({ 'tills', 'stashes', 'sales', 'stores', 'recipes', 'crafters' }) do
-    H.ok(tab(id), ('the %s page is part of the admin workspace'):format(id))
+H.nope(page('modules'), 'there is no combined Modules page')
+H.ok(page('module-1'), 'each saved module gets its own sidebar page')
+for _, id in ipairs({ 'overview', 'blips', 'tills', 'closed-shop', 'stashes', 'sales', 'stores', 'recipes', 'crafters', 'activity', 'debug' }) do
+    local view = page(id)
+    H.ok(view, ('the %s page is in the admin sidebar'):format(id))
+    H.nope(view.tabs, ('the %s page is a sidebar view, not a header tab'):format(id))
 end
 local diner = function() return State.get('diner') end
 local function sales() for _, module in ipairs(diner().modules) do if module.moduleType == 'SalesItems' then return module end end end
 
-act('sales:add', nil, { items = { 'bread' } })
+act('sales:add', nil, { item = 'bread' })
 H.equal(#sales().items, 2, 'Sales Items: add')
 act('sales:remove', 'bread')
 H.equal(#sales().items, 1, 'Sales Items: remove')
@@ -256,11 +258,10 @@ H.equal(#sales().stores[3].items, 0, 'Stores: remove item')
 act('stores:delete', 'dairy')
 H.equal(#sales().stores, 2, 'Stores: delete')
 
-act('recipes:create', nil, { label = 'Toast', seconds = 2,
-    ingredients = { { key = 'bread', value = '1' } }, give = { { key = 'salad', value = '2' } } })
+act('recipes:create', nil, { produces = 'toast', seconds = 2, ingredient1 = 'bread', amount1 = 1, animationType = 'none' })
 local toast = env.KoraJobCreator.recipes.get('diner', 'toast')
-H.ok(toast and toast.time == 2000 and toast.give[1].amount == 2, 'Recipes: create from the key-value form')
-act('recipes:edit', 'toast', { label = 'Toast', seconds = 1, ingredients = {}, give = { { key = 'salad', value = '1' } } })
+H.ok(toast and toast.time == 2000 and toast.give[1].item == 'toast' and toast.ingredients[1].item == 'bread', 'Recipes: select output and ingredients')
+act('recipes:edit', 'toast', { produces = 'toast', seconds = 1, animationType = 'none' })
 H.equal(env.KoraJobCreator.recipes.get('diner', 'toast').time, 1000, 'Recipes: edit')
 
 act('crafters:create', nil, { label = 'Bar' })
@@ -282,10 +283,10 @@ H.equal(env.KoraJobCreator.recipes.get('diner', 'toast'), nil, 'Recipes: delete 
 act('crafters:delete', tostring(barIndex))
 H.equal(#diner().modules, barIndex - 1, 'Crafters: delete')
 
-act('tills:settings', '5', { label = 'Night shelf', closedShop = true, currency = 'bank', panicButton = true })
-H.equal(diner().modules[5].label, 'Night shelf', 'Tills: settings')
-H.equal(diner().modules[5].currency, 'bank', 'Tills: currency')
-act('tills:settings', '4', { label = 'Front', closedShop = false, panicButton = true })
-H.equal(diner().modules[4].panicButton, true, 'Tills: panic button on a staffed till')
+act('closedshop:settings', '5', { label = 'Night shelf', currency = 'bank' })
+H.equal(diner().modules[5].label, 'Night shelf', 'Closed Shop: settings')
+H.equal(diner().modules[5].currency, 'bank', 'Closed Shop: currency')
+act('tills:settings', '4', { label = 'Front', commission = 5 })
+H.equal(diner().modules[4].commission, 5, 'Tills: employee commission')
 
 H.finish('workspace')

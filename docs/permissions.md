@@ -11,10 +11,11 @@ The resource does not define ACE entries. Access is decided on the server from `
 | --- | --- |
 | Create, rename, reassign and delete businesses; list jobs; read and save modules | A player for whom `exports.kora_core:hasPermission(src, Config.adminPermission)` is true |
 | Read a business's activity log and balance | Admin, or a boss of the business job (the player's job grade has `isboss`) |
-| Set till prices | Admin or boss, and near the till |
+| Adjust business prices | Boss of the business job, near a staffed till |
+| Open the boss menu from a till | Boss of the business job |
 | Create, edit and delete business recipes, sales items, stores and crafters | Admin |
 | Restock a closed shop | Employee of the job and near the till |
-| Open a closed shop as a customer | Anyone while no on-duty staff are in the business (job members are exempt). Staffed tills have no customer shelf |
+| Open a closed shop | Anyone while in-zone employee count is below `Config.MaxEmployeesForClosedShop` (default `2`, zero or one employee). Staffed tills have no customer shelf |
 | Pick up from an employee store | Employee of the job, near one of the store's locations |
 | Open a stash | Job members; anyone if `public` |
 | Use a crafting bench or category | Job members only (`public` does not apply); always near the bench or one of the category's locations |

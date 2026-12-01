@@ -2,7 +2,7 @@
 --
 -- The seller builds a cart from the business Sales Items list. The server owns
 -- authorization, inventory, payment and payout; this client only renders the
--- catalog and collects the seller's prices and the buyer's consent/payment type.
+-- catalog and collects quantities and the buyer's consent and payment method.
 
 KoraJobCreator = KoraJobCreator or {}
 
@@ -60,26 +60,6 @@ local function getBusiness(businessId)
     end
 end
 
-local function inventoryCounts()
-    local items = exports.kora_core:getPlayerData({ 'items' }) or {}
-    local counts = {}
-    for _, item in pairs(items) do
-        if type(item) == 'table' and type(item.name) == 'string' then
-            counts[item.name] = (counts[item.name] or 0) + (math.floor(tonumber(item.amount) or 0))
-        end
-    end
-    return counts
-end
-
-local function itemDetails(name)
-    local definition = Kora.shared.get('items', name)
-    local image = definition and definition.image
-    if type(image) == 'string' and image ~= '' and not image:match('^https?://') and not image:match('^nui://') then
-        image = ('nui://kora_inventory/images/%s'):format(image)
-    end
-    return definition and definition.label or name, image
-end
-
 local function cartTotal(cart)
     local total = 0
     for _, entry in pairs(cart) do total = total + entry.amount * entry.unitPrice end
@@ -117,7 +97,7 @@ end
 local function cartRows(cart)
     local rows = {}
     for name, entry in pairs(cart) do
-        local label, image = itemDetails(name)
+        local label, image = Client.itemDetails(name)
         rows[#rows + 1] = {
             id = name,
             label = label,
@@ -130,44 +110,31 @@ local function cartRows(cart)
     return rows
 end
 
-local function catalogRows(business, cart)
-    local salesItems, seen = {}, {}
-    for _, module in ipairs(business.modules or {}) do
-        if module.moduleType == 'SalesItems' then
-            for _, name in ipairs(module.items or {}) do
-                if type(name) == 'string' and not seen[name] then
-                    seen[name] = true
-                    salesItems[#salesItems + 1] = name
-                end
-            end
-            break
-        end
-    end
-
-    local counts, rows = inventoryCounts(), {}
-    for _, name in ipairs(salesItems) do
-        local label, image = itemDetails(name)
+local function catalogRows(catalog, cart)
+    local counts, rows = Client.itemCounts(), {}
+    for _, entry in ipairs(catalog) do
+        local name = entry.name
+        local label, image = Client.itemDetails(name)
         local onHand = counts[name] or 0
         local inSale = cart[name] and cart[name].amount or 0
         local available = math.max(onHand - inSale, 0)
-        local fields = available > 0 and {
-            { id = 'amount', label = 'Quantity', type = 'number', required = true, min = 1, max = available, default = 1 },
-            { id = 'unitPrice', label = 'Price per item', type = 'number', required = true, min = 1,
-                max = Config.payment.maxAmount, default = cart[name] and cart[name].unitPrice },
-        } or nil
-        rows[#rows + 1] = {
-            id = name,
-            label = label,
-            description = inSale > 0 and ('On hand: %d · In sale: %d'):format(onHand, inSale) or ('On hand: %d'):format(onHand),
-            image = image,
-            actions = fields and { { id = 'sale:add', label = 'Add to sale', icon = 'plus', variant = 'primary', fields = fields } } or {},
-        }
+        local priceText = entry.price and ('$%d each'):format(entry.price) or 'Needs a price'
+        local details = ('%s | On hand: %d'):format(priceText, onHand)
+        if inSale > 0 then details = ('%s | In sale: %d'):format(details, inSale) end
+        local actions = {}
+        if available > 0 and entry.price then
+            actions[1] = { id = 'sale:add', label = 'Add to sale', icon = 'plus', variant = 'primary', fields = {
+                { id = 'amount', label = 'Quantity', type = 'number', required = true,
+                    min = 1, max = available, wholeNumber = true, default = 1 },
+            } }
+        end
+        rows[#rows + 1] = { id = name, label = label, description = details, image = image, actions = actions }
     end
     table.sort(rows, function(a, b) return a.label:lower() < b.label:lower() end)
     return rows
 end
 
-local function saleNavigation(business, cart, target)
+local function saleNavigation(business, cart, target, catalog)
     local total = cartTotal(cart)
     local actions = {}
     if total > 0 then
@@ -184,39 +151,46 @@ local function saleNavigation(business, cart, target)
     return { {
         id = 'sale', label = 'Sale', icon = 'shopping-cart', content = {
             title = 'Build a sale',
-            description = ('Choose quantities and unit prices from %s Sales Items. Only items you carry can be sold.'):format(business.label),
+            description = ('Choose quantities from %s Sales Items.'):format(business.label),
             actions = actions,
             blocks = {
                 { type = 'list', id = 'sale-cart', title = 'Items in this sale', layout = 'cards', columns = 3,
                     items = cartRows(cart), empty = 'Add items below to build the sale.' },
                 { type = 'list', id = 'sale-catalog', title = 'Items you can sell', layout = 'cards', columns = 4,
                     searchable = true, pageSize = 24, searchPlaceholder = 'Search sales items…',
-                    items = catalogRows(business, cart), empty = 'No items are selected on this business’s Sales Items page.' },
+                    items = catalogRows(catalog, cart), empty = 'No items are selected on this business’s Sales Items page.' },
             },
         },
     } }
 end
 
 local function openSaleApp(business, cart, target, moduleId)
+    local catalog, err = Kora.callback.trigger('kora_jobcreator:server:saleCatalog', business.id, moduleId or false)
+    if type(catalog) ~= 'table' then return Client.notify(err or 'Could not load sale prices.', 'error') end
+    if #catalog == 0 then return Client.notify('No Sales Items are configured for this business.', 'error') end
+
+    local prices = {}
+    for _, entry in ipairs(catalog) do prices[entry.name] = entry.price end
+    for item, entry in pairs(cart) do
+        if prices[item] ~= entry.unitPrice then cart[item] = nil end
+    end
+
     local appId = nextAppId('sale')
     Kora.nui.registerApp({
         id = appId, title = ('Take payment · %s'):format(business.label), description = 'Create an itemized sale.',
         icon = 'shopping-cart', width = 1100, height = 800,
-        navigation = saleNavigation(business, cart, target),
+        navigation = saleNavigation(business, cart, target, catalog),
         onAction = function(actionId, context)
             local itemName = tostring(context and context.itemId or '')
             local values = type(context and context.value) == 'table' and context.value or {}
             if actionId == 'sale:add' then
-                local amount, unitPrice = tonumber(values.amount), tonumber(values.unitPrice)
-                local available = inventoryCounts()[itemName] or 0
+                local amount, unitPrice = tonumber(values.amount), prices[itemName]
+                local available = Client.itemCount(itemName)
                 if not itemName or itemName == '' or not amount or amount % 1 ~= 0 or amount < 1 or amount > available then
                     return { notice = { tone = 'destructive', message = 'Enter a quantity you currently have.' } }
                 end
-                if not unitPrice or unitPrice % 1 ~= 0 or unitPrice < 1 or unitPrice > Config.payment.maxAmount then
-                    return { notice = { tone = 'destructive', message = 'Enter a valid unit price.' } }
-                end
-                if cart[itemName] and cart[itemName].unitPrice ~= unitPrice then
-                    return { notice = { tone = 'destructive', message = 'Remove this item first to change its unit price.' } }
+                if not unitPrice then
+                    return { notice = { tone = 'destructive', message = 'Ask a boss to price this item first.' } }
                 end
                 local nextAmount = (cart[itemName] and cart[itemName].amount or 0) + amount
                 if nextAmount > available then return { notice = { tone = 'destructive', message = 'You do not have that many to sell.' } } end
@@ -226,10 +200,10 @@ local function openSaleApp(business, cart, target, moduleId)
                     if cart[itemName].amount == 0 then cart[itemName] = nil end
                     return { notice = { tone = 'destructive', message = 'This sale exceeds the payment limit.' } }
                 end
-                return { update = { navigation = saleNavigation(business, cart, target) } }
+                return { update = { navigation = saleNavigation(business, cart, target, catalog) } }
             elseif actionId == 'sale:remove' then
                 cart[itemName] = nil
-                return { update = { navigation = saleNavigation(business, cart, target) } }
+                return { update = { navigation = saleNavigation(business, cart, target, catalog) } }
             elseif actionId == 'sale:charge' then
                 local targetId = math.floor(tonumber(values.targetId) or 0)
                 if targetId <= 0 then return { notice = { tone = 'destructive', message = 'Select a valid customer.' } } end
@@ -263,7 +237,7 @@ local function openSaleApproval(request)
 
     local rows = {}
     for index, entry in ipairs(request.items or {}) do
-        local localLabel, image = itemDetails(entry.item)
+        local localLabel, image = Client.itemDetails(entry.item)
         rows[#rows + 1] = {
             id = tostring(index), label = entry.label or localLabel,
             description = ('%d × $%d = $%d'):format(entry.amount, entry.unitPrice, entry.amount * entry.unitPrice),
@@ -303,14 +277,6 @@ local function openSaleApproval(request)
     return Citizen.Await(pending)
 end
 
----Asked when an employee restocks an item this till has no fixed price for.
-Kora.callback.register('kora_jobcreator:client:setPrice', function(request)
-    local values = openPrompt('Set a price', 'This price is remembered for future restocks of this item.', {
-        { id = 'price', label = ('Price for %s'):format(request.label or request.item), type = 'number', required = true, min = 0, max = request.max, default = 0 },
-    }, 'price:submit')
-    return values and tonumber(values.price) or nil
-end)
-
 Kora.callback.register('kora_jobcreator:client:approveSale', function(request)
     return openSaleApproval(request)
 end)
@@ -322,11 +288,7 @@ function KoraJobCreator.takePayment(target, businessId, moduleId)
     local business = getBusiness(businessId)
     if not business then return Client.notify('You are not working for this business.', 'error') end
 
-    local cart = {}
-    if #catalogRows(business, cart) == 0 then
-        return Client.notify('No Sales Items are configured for this business.', 'error')
-    end
-    openSaleApp(business, cart, target, moduleId)
+    openSaleApp(business, {}, target, moduleId)
 end
 
 ---The portable card machine works anywhere and preselects the targeted buyer.
@@ -342,7 +304,8 @@ CreateThread(function()
         onSelect = function(entity)
             local index = NetworkGetPlayerIndexFromPed(entity)
             if index == -1 then return end
-            KoraJobCreator.takePayment(GetPlayerServerId(index))
+            local customer = GetPlayerServerId(index)
+            CreateThread(function() KoraJobCreator.takePayment(customer) end)
         end,
     } }, Config.payment.distance)
 end)

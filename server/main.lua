@@ -21,7 +21,11 @@ CreateThread(function()
         end
     end
 
-    Pos.loadPrices()
+    local pricesOk, pricesErr = Pos.loadPrices()
+    if not pricesOk then
+        Kora.logging.error('prices.load_failed', 'Could not load business prices', { error = tostring(pricesErr) })
+        return
+    end
 
     -- Recipes load before businesses so a crafter is never live without the
     -- recipes its categories reference.

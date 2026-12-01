@@ -11,7 +11,7 @@ Namespace: `Kora.callback` · Source: `server/recipes.lua`, `server/stores.lua`
 
 ## Recipes
 
-A recipe is `{ label, ingredients, give, time?, progressLabel?, completeLabel?, anim?, levelRequired?, xpGained? }`, validated by `S.normaliseRecipe` (`shared/schema.lua`) before it is written and again when it is loaded.
+A recipe is `{ label, ingredients, give, time?, progressLabel?, animation?, levelRequired?, xpGained? }`, validated by `S.normaliseRecipe` (`shared/schema.lua`) before it is written and again when it is loaded.
 
 | Field | Rules |
 | --- | --- |
@@ -19,9 +19,12 @@ A recipe is `{ label, ingredients, give, time?, progressLabel?, completeLabel?, 
 | `ingredients` | Up to 16 `{ item, amount }`; may be empty. |
 | `give` | 1 to 16 `{ item, amount }`. |
 | `amount` | 1 to 1000, default 1. Item names are lower-cased. |
-| `time` | Milliseconds, 0 to 600000. |
+| `time` | Milliseconds, 0 to 600000. The Appshell defaults new or unset recipes to 5000 ms. |
+| `progressLabel` | Optional progress-bar text. The Appshell defaults to `Crafting {item.label}`. |
+| `animation` | Optional `{ type = 'animation', dict, clip, flag }` or `{ type = 'emote', name }`. The Appshell defaults animation values to `mp_arresting`, `a_uncuff` and flag `47`. |
+| `levelRequired` / `xpGained` | Optional `{ skill, level }` / `{ skill, xp }` entries. The Appshell skill list comes from `kora_skills`; choosing no skill is the default. |
 
-Every ingredient and output must be a registered item. Within a business, its own recipe shadows a shared `Config.recipes` entry with the same id.
+Every ingredient and output must be a registered item. Every recipe id belongs to one business; no shared recipe library is used.
 
 ### `kora_jobcreator:server:recipes`
 

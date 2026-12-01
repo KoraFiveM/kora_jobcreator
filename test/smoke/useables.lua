@@ -86,11 +86,7 @@ inventoryExports.createUseable = function(_, name, callback)
 end
 job.exports = setmetatable({ kora_core = core, kora_inventory = inventoryExports }, { __call = noop })
 load('config.lua', job); load('shared/schema.lua', job)
-job.Config.recipes.first = { ingredients = { { item = 'ingredient', amount = 2 } },
-    give = { { item = 'recipe_old', amount = 1 } }, completeLabel = 'First crafted' }
-job.Config.recipes.second = { ingredients = { { item = 'ingredient', amount = 3 } },
-    give = { { item = 'recipe_new', amount = 2 } }, completeLabel = 'Second crafted' }
-for _, name in ipairs({ 'state', 'crafting', 'register', 'admin' }) do load(source .. '/' .. name .. '.lua', job) end
+for _, name in ipairs({ 'state', 'recipes', 'crafting', 'register', 'admin' }) do load(source .. '/' .. name .. '.lua', job) end
 local State, Crafting = job.KoraJobCreator.state, job.KoraJobCreator.crafting
 State.ready = true
 local function call(name, ...) return callbacks['kora_jobcreator:server:' .. name](7, ...) end
@@ -100,6 +96,8 @@ local function module(item, reward, consume, rolls)
 end
 local function use(name) return inventory.api.useItem(7, name) end
 check(call('createBusiness', { id = 'a', label = 'Original A', job = 'shop' }) == 'a', 'actual admin creates business')
+check(job.KoraJobCreator.recipes.save(State.get('a'), 'first', { label = 'First', ingredients = { { item = 'ingredient', amount = 2 } }, give = { { item = 'recipe_old', amount = 1 } } }), 'the first private recipe is saved')
+check(job.KoraJobCreator.recipes.save(job.KoraJobCreator.state.get('a'), 'second', { label = 'Second', ingredients = { { item = 'ingredient', amount = 3 } }, give = { { item = 'recipe_new', amount = 2 } } }), 'the second private recipe is saved')
 check(call('saveModule', 'a', nil, module('box', 'old_reward')), 'actual admin creates useable module')
 check(use('box'), 'native use dispatch executes initial registered callback')
 check(counts.old_reward == 1 and counts.box == 19, 'initial definition consumes and grants once')
@@ -114,13 +112,13 @@ check(call('saveModule', 'a', 1, { moduleType = 'UseableItem', item = 'box', con
 local boxBefore, ingredientBefore, rewardsBefore = counts.box, counts.ingredient, counts.new_reward
 check(use('box') and counts.box == boxBefore - 1 and counts.ingredient == ingredientBefore - 2 and counts.recipe_old == 1,
     'first recipe uses current consume/ingredients/output through actual capacity query')
-check(counts.new_reward == rewardsBefore and notify[#notify].payload.message == 'First crafted', 'reward-to-recipe switch uses recipe outcome')
+check(counts.new_reward == rewardsBefore and notify[#notify].payload.message == 'You made 1x recipe_old.', 'reward-to-recipe switch uses recipe outcome')
 check(call('saveModule', 'a', 1, { moduleType = 'UseableItem', item = 'box', consume = 3, useType = 'recipe', recipe = 'second' }),
     'actual admin edits current recipe reference and consume')
 boxBefore, ingredientBefore = counts.box, counts.ingredient
 check(use('box') and counts.box == boxBefore - 3 and counts.ingredient == ingredientBefore - 3
     and counts.recipe_new == 2 and counts.recipe_old == 1, 'recipe edit replaces prior recipe and consumption')
-check(notify[#notify].payload.message == 'Second crafted' and logs[#logs].business.label == 'Renamed A',
+check(notify[#notify].payload.message == 'You made 2x recipe_new.' and logs[#logs].business.label == 'Renamed A',
     'current recipe outcome and business metadata reach notification/log')
 check(registrations.box == 1, 'reward/recipe edits retain stable handler')
 check(call('saveModule', 'a', 1, module('box', 'new_reward', 2, 2)), 'actual admin switches recipe back to reward')

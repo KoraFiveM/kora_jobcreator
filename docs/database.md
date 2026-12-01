@@ -36,7 +36,7 @@ Deletion markers that stop a seed from reappearing. Primary key `id` (`varchar(6
 
 ## `kora_jobcreator_prices`
 
-Remembered employee-set prices. Primary key `shop`, `item`.
+Legacy per-shop prices retained for existing shelves. Primary key `shop`, `item`.
 
 | Column | Type |
 | --- | --- |
@@ -44,6 +44,16 @@ Remembered employee-set prices. Primary key `shop`, `item`.
 | `item` | `varchar(64)` |
 | `price` | `int` unsigned |
 | `updated_at` | `timestamp` |
+
+## `kora_jobcreator_sale_prices`
+
+Boss-set prices shared by customer charges and closed shops. Primary key `business`, `item`.
+
+| Column | Type |
+| --- | --- |
+| `business` | `varchar(64)` |
+| `item` | `varchar(64)` |
+| `price` | `int` unsigned |
 
 ## `kora_jobcreator_logs`
 

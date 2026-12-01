@@ -71,7 +71,7 @@ for _, source in ipairs({ admin, pos, crafting, payment, staff, register, recipe
     H.equal(limited, registrations, 'every server callback carries a rate limit')
 end
 
-H.ok(recipes:find('Config.recipes[id]', 1, true), 'a recipe falls back to the shared config library')
+H.nope(recipes:find('Config.recipes[id]', 1, true), 'business recipes never fall back to a shared library')
 H.ok(recipes:find('S.normaliseRecipe(raw)', 1, true), 'business recipes are validated by the schema before they are written')
 H.ok(crafting:find("if id == recipeId then offered = true", 1, true),
     'a recipe must be offered by the category being used, not merely exist')

@@ -85,8 +85,8 @@ H.ok(creator:find("local APP_ID = 'kora_jobcreator:management'", 1, true),
     'the management console has one namespaced AppShell id')
 H.ok(creator:find('Kora.nui.registerApp(definition)', 1, true),
     'business management is registered with AppShell')
-H.ok(creator:find("openManagement(state, 'management', 'modules')", 1, true),
-    'the console resumes on the selected business module tab after an editor')
+H.ok(creator:find("openManagement(state, 'modules')", 1, true),
+    'the console resumes on the Modules sidebar page after an editor')
 H.ok(creator:find("id = 'businesses:add-module'", 1, true)
     and creator:find("id = 'businesses:edit-module'", 1, true),
     'module creation and rebuilding are AppShell actions')

@@ -43,7 +43,6 @@ Kora Job Creator is the in-game job and business builder for the Kora stack: zon
        '@kora_core/init.lua',
        'config.lua',
        'shared/schema.lua',
-       'shared/recipes/*.lua',
        'shared/shopitems/*.lua',
        'shared/businesses/*.lua',
        'shared/config_registration.lua',   -- must load last: it adopts the tables above
@@ -79,10 +78,11 @@ Kora Job Creator is the in-game job and business builder for the Kora stack: zon
 
 ## Database schema
 
-The schema (`server/tables.lua`, applied by `Kora.sql.ensureTables` on boot before anything else runs) creates four tables. Nothing here needs to be created by hand.
+The schema (`server/tables.lua`, applied by `Kora.sql.ensureTables` on boot before anything else runs) creates the resource tables, including the business pricing table. Nothing here needs to be created by hand.
 
 - `kora_jobcreator` — one row per business: `id` (primary key, varchar 64), `label`, `job` (indexed), `modules` (longtext JSON array of module definitions), `created_at`, `updated_at`. This is the single source of truth a business is rebuilt from on every boot and re-broadcast from.
-- `kora_jobcreator_prices` — remembered POS prices: `(shop, item)` primary key, `price` (unsigned int). Populated the first time an employee restocks an item that has no fixed price, read back into memory by `Pos.loadPrices()` at boot.
+- `kora_jobcreator_prices` — remembered POS prices: `(shop, item)` primary key, `price` (unsigned int). Legacy prices read for existing shelves at boot.
+- `kora_jobcreator_sale_prices` stores each saved business price by `(business, item)`.
 - `kora_jobcreator_logs` — the per-business activity feed: auto-increment `id`, `business`, `category` (`sale`/`stock`/`payment`/`craft`/`admin`/`panic`), `message` (512 chars), `citizenid` (nullable), `amount` (nullable), `created_at`. Indexed on `(business, id)`. Trimmed to `Config.logs.retain` rows per business every 15 minutes.
 - `kora_jobcreator_deleted` — a deletion tombstone: `id` primary key. An admin deleting a business inserts its id here so a seed with the same id is never silently resurrected on the next restart; explicitly recreating the same id is still honored.
 

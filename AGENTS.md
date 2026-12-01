@@ -21,11 +21,12 @@ config.lua              policy only -- never business definitions
 shared/schema.lua       the ONE validator, both realms
 shared/{recipes,shopitems,businesses}/   libraries + first-boot seeds
 server/state.lua        registry, persistence funnel, replication
+server/functions.lua   shared server helpers (copying, item lookup, boundaries)
 server/{logs,staff,pos,crafting,payment}.lua
 server/register.lua     server-side half of each module type
 server/admin.lua        creator callbacks + resource exports
 server/main.lua         boot sequence (loads last)
-client/{state,business,payment,creator,main}.lua
+client/{state,functions,business,payment,creator,main}.lua
 ```
 
 Server load order is declared file-by-file in `fxmanifest.lua` and is load
@@ -84,11 +85,13 @@ for both.
 
 ## Replication
 
-A sync is a full replacement, not a diff, and the client rebuilds a business
-only when its `rev` changes. `rev` is an FNV-1a fingerprint computed **server
-side** in `State.persist`/`State.load` — comparing encoded tables client-side
-would not work, because `json.encode` gives no key-order guarantee and two
-encodes of the same table can differ.
+`GlobalState.kora_jobcreator` is the public snapshot used when clients
+initialize. Boot and player-load syncs send the full snapshot; edits update
+GlobalState and send one business through `kora_jobcreator:client:business`.
+Each business `rev` fingerprint is computed **server side**. The client compares
+module values structurally rather than comparing encoded JSON, because
+`json.encode` gives no key-order guarantee and two encodes of the same table can
+differ. It keeps unchanged modules live and replaces only changed modules.
 
 ## Adding a module type
 

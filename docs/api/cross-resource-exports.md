@@ -231,3 +231,9 @@ exports.kora_jobcreator:recordBusinessLog('burgershot', 'admin', 'Audit note', n
 ### Limits and related APIs
 
 `getBusinesses` (server) includes webhook URLs and must never be relayed to a client as-is; use the client export or the replicated `kora_jobcreator:client:sync` data for anything client-facing.
+
+## Customer checkout
+
+The customer Appshell uses the server callbacks documented in [Point of sale and stashes](./pos-stash.md). Checkout uses kora_core's `transaction` for payment and item delivery and kora_inventory's `GetShopItems` and `SetShopItems` for the shelf.
+
+Boss price editing also uses the [till price callbacks](./pos-stash.md). The **Open boss menu** till option calls kora_bossmenu's `openBossMenu` client export.

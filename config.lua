@@ -20,6 +20,13 @@ Config.command = 'jobcreator'
 
 Config.notifyTitle = 'Job Creator'
 
+---Fraction withheld from closed-shop sales before the remainder reaches the business.
+Config.ClosedShop = 0.05
+
+---Open Shop is available only while the in-zone employee count is below this limit.
+---With a limit of 2, Open Shop is available when zero or one employee is present.
+Config.MaxEmployeesForClosedShop = 2
+
 Config.pos = {
     ---Slots/weight of the customer-facing shop inventory.
     shopSlots = 50,
@@ -32,9 +39,7 @@ Config.pos = {
     ---Hard cap on any price an employee may set, so a typo cannot create a
     ---multi-million dollar till entry.
     maxPrice = 1000000,
-    ---Fraction of every closed-shop sale that is withheld rather than credited
-    ---to the business. Closed shops pay no sales tax or sold-stock commission.
-    closedShopCut = 0.20,
+
 }
 
 ---Employee pickup stores (business Stores page): priced ingredient lists with
@@ -107,10 +112,6 @@ Config.skills = {
         exports.kora_core:setMetaData(src, 'skills', skills)
     end,
 }
-
----Reusable recipe library, keyed by id. Populated by `shared/recipes/*.lua`.
----A Crafting module refers to these by id, so the same recipe is written once.
-Config.recipes = {}
 
 ---Reusable shop item lists, keyed by list name. Populated by
 ---`shared/shopitems/*.lua`. A POS module refers to these by name. An item in a

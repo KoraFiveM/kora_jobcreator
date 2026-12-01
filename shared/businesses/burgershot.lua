@@ -40,9 +40,19 @@ Config.seeds[#Config.seeds + 1] = {
             moduleType = 'Zone',
             label = 'Burger Shot',
             controlDuty = true,
-            zoneType = 'sphere',
-            coords = { x = -1193.0, y = -893.0, z = 13.9 },
-            radius = 22.0,
+            zones = {
+                {
+                    zoneType = 'poly',
+                    coords = { x = -1193.0, y = -893.0, z = 13.9 },
+                    thickness = 8.0,
+                    points = {
+                        { x = -1215.0, y = -915.0, z = 13.9 },
+                        { x = -1171.0, y = -915.0, z = 13.9 },
+                        { x = -1171.0, y = -871.0, z = 13.9 },
+                        { x = -1215.0, y = -871.0, z = 13.9 },
+                    },
+                },
+            },
         },
         {
             moduleType = 'Blip',
@@ -77,15 +87,6 @@ Config.seeds[#Config.seeds + 1] = {
             zoneType = 'box',
             coords = { x = -1198.5, y = -896.0, z = 13.9 },
             size = { x = 1.5, y = 1.5, z = 2.0 },
-            rotation = 34.0,
-        },
-        {
-            moduleType = 'Crafting',
-            label = 'Grill',
-            recipes = { 'bs_beef', 'bs_slicedonion', 'bs_slicedpotato', 'bs_burger', 'bs_fries' },
-            zoneType = 'box',
-            coords = { x = -1197.0, y = -900.5, z = 13.9 },
-            size = { x = 2.5, y = 1.2, z = 1.5 },
             rotation = 34.0,
         },
         {

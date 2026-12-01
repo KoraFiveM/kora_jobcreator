@@ -27,6 +27,16 @@ KoraJobCreatorTables = {
         primary = { 'shop', 'item' },
     },
     {
+        name = 'kora_jobcreator_sale_prices',
+        collate = 'utf8mb4_unicode_ci',
+        columns = {
+            { name = 'business', type = 'varchar(64)' },
+            { name = 'item', type = 'varchar(64)' },
+            { name = 'price', type = 'int', unsigned = true },
+        },
+        primary = { 'business', 'item' },
+    },
+    {
         name = 'kora_jobcreator_logs',
         collate = 'utf8mb4_unicode_ci',
         columns = {

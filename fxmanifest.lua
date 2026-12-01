@@ -18,7 +18,6 @@ shared_scripts {
     '@kora_core/init.lua',
     'config.lua',
     'shared/schema.lua',
-    'shared/recipes/*.lua',
     'shared/shopitems/*.lua',
     'shared/businesses/*.lua',
     'shared/config_registration.lua',
@@ -30,6 +29,7 @@ server_scripts {
     '@kora_sql/init.lua',
     'server/config.lua',
     'server/state.lua',
+    'server/functions.lua',
     'server/logs.lua',
     'server/staff.lua',
     'server/pos.lua',
@@ -45,7 +45,9 @@ server_scripts {
 
 client_scripts {
     'client/state.lua',
+    'client/functions.lua',
     'client/business.lua',
+    'client/blip_sprites.lua',
     'client/payment.lua',
     'client/creator.lua',
     'client/main.lua',

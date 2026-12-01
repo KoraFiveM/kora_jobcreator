@@ -9,6 +9,7 @@ KoraJobCreator = KoraJobCreator or {}
 
 local S = KoraJobCreator.schema
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 local Staff = KoraJobCreator.staff
 local Recipes = KoraJobCreator.recipes
@@ -19,7 +20,7 @@ local Recipes = KoraJobCreator.recipes
 ---@param business table
 ---@return table[] a detached copy of the module list
 local function copyModules(business)
-    return json.decode(json.encode(business.modules)) or {}
+    return Functions.copy(business.modules) or {}
 end
 
 ---@param src integer
@@ -119,7 +120,7 @@ Kora.callback.register('kora_jobcreator:server:module', function(src, businessId
     if not business then return nil, err end
     local module = State.module(business, index)
     if not module then return nil, 'That module no longer exists.' end
-    return json.decode(json.encode(module))
+    return Functions.copy(module)
 end, { rateLimit = { max = 10, window = 10000 } })
 
 ---Appends a module (`index` nil) or replaces one in place.
@@ -200,7 +201,7 @@ Kora.callback.register('kora_jobcreator:server:balance', function(src, businessI
 end, { rateLimit = { max = 10, window = 10000 } })
 
 exports('getBusinesses', function() return State.snapshot(true) end)
-exports('getBusiness', function(id) local business = State.get(id); return business and json.decode(json.encode(business)) or nil end)
+exports('getBusiness', function(id) local business = State.get(id); return business and Functions.copy(business) or nil end)
 
 ---@param job string
 ---@return table[] businesses operating under this job

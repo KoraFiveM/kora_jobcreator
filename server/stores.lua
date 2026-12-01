@@ -11,6 +11,7 @@
 KoraJobCreator = KoraJobCreator or {}
 
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 local Pos = KoraJobCreator.pos
 
@@ -47,22 +48,17 @@ local function storeContext(src, businessId, categoryId)
     end
     if not category then return nil, nil, 'This store no longer exists.' end
 
-    -- Store points are sphere targets whose radius is the interaction distance.
+    -- Location centers use a shape-aware bounding radius for prop, box and poly targets.
     if not State.nearModule(src, { coords = category.locations, distance = (module.distance or 2.0) * 2 }) then
         return nil, nil, 'You are too far away.'
     end
     return business, category
 end
 
-local function itemLabels()
-    local ok, items = pcall(function() return exports.kora_core:getShared('items') end)
-    return ok and type(items) == 'table' and items or {}
-end
-
 Kora.callback.register('kora_jobcreator:server:storeCatalog', function(src, businessId, categoryId)
     local _, category, err = storeContext(src, businessId, categoryId)
     if not category then return nil, err end
-    local shared, items = itemLabels(), {}
+    local shared, items = Functions.sharedItems() or {}, {}
     for _, entry in ipairs(category.items) do
         local definition = shared[entry.item]
         items[#items + 1] = {
@@ -103,14 +99,10 @@ function Stores.purchase(src, business, category, itemName, amount)
             return false, 'You cannot carry that much.'
         end
     else
-        local definition = {
-            reason = 'kora_jobcreator-store-pickup',
-            items = { add = { { item = entry.item, amount = amount } } },
-        }
-        if total > 0 then definition.money = { remove = { { account = Config.stores.account, amount = total } } } end
-        local called, ok, err = pcall(function() return exports.kora_core:transaction(src, definition) end)
-        if not called then return false, 'The store is unavailable.' end
-        if not ok then return false, err or 'You cannot afford that.' end
+        local ok, err = Functions.purchaseFromAccount(
+            src, entry.item, amount, Config.stores.account, total, 'kora_jobcreator-store-pickup'
+        )
+        if not ok then return false, err end
     end
 
     Logs.record(business, {

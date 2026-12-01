@@ -5,6 +5,7 @@
 KoraJobCreator = KoraJobCreator or {}
 
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 local Pos = KoraJobCreator.pos
 
@@ -53,39 +54,23 @@ local function hasCardMachine(src)
 end
 
 ---@param business table
----@return table<string, true>
-local function salesCatalog(business)
-    local allowed = {}
-    for _, module in ipairs(business.modules or {}) do
-        if module.moduleType == 'SalesItems' then
-            for _, name in ipairs(module.items or {}) do
-                if type(name) == 'string' then allowed[name:lower()] = true end
-            end
-            break
-        end
-    end
-    return allowed
-end
-
----@param business table
 ---@param raw any
 ---@return table[]|nil items, integer|nil total, string|nil err
 local function cleanSale(business, raw)
     if type(raw) ~= 'table' or #raw == 0 or #raw > 100 then return nil, nil, 'Add items to the sale first.' end
-    local allowed, combined, total = salesCatalog(business), {}, 0
+    local allowed, combined, total = {}, {}, 0
+    for _, item in ipairs(Pos.salesItems(business)) do allowed[item] = true end
     for _, entry in ipairs(raw) do
         if type(entry) ~= 'table' or type(entry.item) ~= 'string' then return nil, nil, 'A sale item is invalid.' end
         local name = entry.item:lower()
-        local amount, unitPrice = tonumber(entry.amount), tonumber(entry.unitPrice)
+        local amount, unitPrice = tonumber(entry.amount), Pos.salePrice(business, name)
         if not allowed[name] then return nil, nil, ('%s is not on this business’s Sales Items list.'):format(name) end
         if not amount or amount ~= amount or amount % 1 ~= 0 or amount < 1 or amount > 100000 then
             return nil, nil, ('The quantity for %s is invalid.'):format(name)
         end
-        if not unitPrice or unitPrice ~= unitPrice or unitPrice % 1 ~= 0 or unitPrice < 1 or unitPrice > Config.payment.maxAmount then
-            return nil, nil, ('The price for %s is invalid.'):format(name)
-        end
-        if combined[name] and combined[name].unitPrice ~= unitPrice then
-            return nil, nil, ('%s has conflicting prices in this sale.'):format(name)
+        if not unitPrice then return nil, nil, ('Ask a boss to price %s before selling it.'):format(name) end
+        if entry.unitPrice ~= unitPrice then
+            return nil, nil, ('The price for %s changed. Review the updated sale before charging.'):format(name)
         end
         local line = combined[name] or { item = name, amount = 0, unitPrice = unitPrice }
         line.amount = line.amount + amount
@@ -145,10 +130,11 @@ local function transaction(src, definition)
     return ok, err
 end
 
-local function refundBuyer(src, account, amount)
+local function refundBuyer(src, account, amount, items)
     return transaction(src, {
         reason = 'kora_jobcreator-sale-refund',
         money = { add = { { account = account, amount = amount } } },
+        items = { remove = items },
     })
 end
 
@@ -159,6 +145,27 @@ local function restoreSellerItems(src, removals)
     })
 end
 
+local function paymentContext(src, businessId, moduleId)
+    local business = businessFor(src, businessId)
+    if not business then return nil, nil, 'You are not working for this business.' end
+    local module = paymentModule(business, moduleId)
+    if moduleId then
+        if not module or module.closedShop then return nil, nil, 'That till is no longer available.' end
+        if not State.employeeAt(src, business, module) then
+            return nil, nil, 'You must be at the till to take this payment.'
+        end
+    elseif not hasCardMachine(src) then
+        return nil, nil, 'You need a card machine to take a portable payment.'
+    end
+    return business, module
+end
+
+Kora.callback.register('kora_jobcreator:server:saleCatalog', function(src, businessId, moduleId)
+    local business, _, err = paymentContext(src, businessId, moduleId)
+    if not business then return nil, err end
+    return Pos.salesPriceList(business)
+end, { rateLimit = { max = 10, window = 10000 } })
+
 ---@param src integer
 ---@param target any
 ---@param businessId? string
@@ -168,16 +175,8 @@ end
 function Payment.request(src, target, businessId, moduleId, rawItems)
     if inFlight[src] then return false, 'You already have a sale in progress.' end
 
-    local business = businessFor(src, businessId)
-    if not business then return false, 'You are not working for this business.' end
-    local module = paymentModule(business, moduleId)
-    if moduleId then
-        if not module then return false, 'That till is no longer available.' end
-        local nearTill = State.employeeAt(src, business, module)
-        if not nearTill then return false, 'You must be at the till to take this payment.' end
-    elseif not hasCardMachine(src) then
-        return false, 'You need a card machine to take a portable payment.'
-    end
+    local business, module, accessErr = paymentContext(src, businessId, moduleId)
+    if not business then return false, accessErr end
 
     target = math.floor(tonumber(target) or 0)
     if target <= 0 then return false, 'Enter a valid customer server ID.' end
@@ -194,9 +193,7 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
 
     inFlight[src], pendingCustomers[target] = true, true
     local results = table.pack(pcall(function()
-        local shared = {}
-        local ok, value = pcall(function() return exports.kora_core:getShared('items') end)
-        if ok and type(value) == 'table' then shared = value end
+        local shared = Functions.sharedItems() or {}
         local invoiceItems = {}
         for _, line in ipairs(items) do
             local definition = shared[line.item]
@@ -222,7 +219,7 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
         if not currentBusiness then return false, 'You no longer work for this business.' end
         if moduleId then
             local currentModule = paymentModule(currentBusiness, moduleId)
-            if not currentModule or not State.employeeAt(src, currentBusiness, currentModule) then
+            if not currentModule or currentModule.closedShop or not State.employeeAt(src, currentBusiness, currentModule) then
                 return false, 'You must remain at the till to take this payment.'
             end
             module = currentModule
@@ -241,9 +238,17 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
         })
         if not removed then return false, removeErr or 'Could not remove the sale items.' end
 
+        local deliveredItems = {}
+        for _, item in ipairs(removals) do
+            deliveredItems[#deliveredItems + 1] = {
+                item = item.item, amount = item.amount, info = item.info,
+            }
+        end
+
         local charged, chargeErr = transaction(target, {
             reason = 'kora_jobcreator-sale-payment',
             money = { remove = { { account = account, amount = total } } },
+            items = { add = deliveredItems },
         })
         if not charged then
             local restored, restoreErr = restoreSellerItems(src, removals)
@@ -255,13 +260,15 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
             return false, chargeErr or 'The customer does not have enough money.'
         end
 
-        local commission = math.max(math.min(math.floor(total * Config.payment.commission), total), 0)
+        local commissionRate = module and (tonumber(module.commission) or 0) / 100 or Config.payment.commission
+        local commission = math.max(math.min(math.floor(total * commissionRate), total), 0)
         local toBusiness = total - commission
         local creditCallOk, credited, creditErr = pcall(Pos.credit, business.job, toBusiness, 'item sale')
         if not creditCallOk then creditErr, credited = tostring(credited), false end
         if not credited then
-            local refunded, refundErr = refundBuyer(target, account, total)
-            local restored, restoreErr = restoreSellerItems(src, removals)
+            local refunded, refundErr = refundBuyer(target, account, total, items)
+            local restored, restoreErr
+            if refunded then restored, restoreErr = restoreSellerItems(src, removals) end
             if not refunded or not restored then
                 Kora.logging.error('payment.sale_rollback_failed', 'Could not fully roll back a failed item sale', {
                     seller = src, customer = target, refunded = refunded, refundError = tostring(refundErr),

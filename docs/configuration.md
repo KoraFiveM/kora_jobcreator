@@ -5,7 +5,7 @@ sidebar_position: 7
 
 # Configuration
 
-Policy lives in `config.lua` (shared, sent to every client) and `server/config.lua` (server only). Business definitions are not configured here: they are stored in the database and built in-game. Recipes, shop-item lists and seeds are Lua libraries, see [Libraries and seeds](./libraries.md). The config is registered with `kora_lib`'s config registry (`shared/config_registration.lua`).
+Policy lives in `config.lua` (shared, sent to every client) and `server/config.lua` (server only). Business definitions and their recipes are stored in the database and edited in-game. Shop-item lists and first-boot seeds are Lua libraries, see [Libraries and seeds](./libraries.md). The config is registered with `kora_lib`'s config registry (`shared/config_registration.lua`).
 
 ## Core
 
@@ -26,7 +26,12 @@ Policy lives in `config.lua` (shared, sent to every client) and `server/config.l
 | `stockWeight` | `1000000` | Intake stash max weight. |
 | `currency` | `'cash'` | Default customer account, `cash` or `bank`. |
 | `maxPrice` | `1000000` | Highest price an employee or boss may set, and the highest store price. |
-| `closedShopCut` | `0.20` | Fraction (not percent) of each closed-shop sale withheld rather than credited to the business. |
+
+## Closed shop withholding
+
+`Config.ClosedShop` defaults to `0.05`. It is a fraction of a committed closed-shop sale withheld from the business; for example, `0.10` withholds ten percent.
+
+`Config.MaxEmployeesForClosedShop` defaults to `2`. Closed shops have exactly two target options: **Open Shop** and **Stock Shop**. Open Shop is shown and authorized only while the in-zone employee count is less than this limit; the default `2` allows it when zero or one employee is in the business Zone.
 
 ## Employee stores: `Config.stores`
 
@@ -101,4 +106,4 @@ Every log entry is also written to `kora_jobcreator_logs` and `Kora.logging.even
 
 ## Libraries
 
-`Config.recipes`, `Config.shopItems` and `Config.seeds` are filled by files in `shared/`. Edits take effect after the resource restarts. Business recipes created on a business's Recipes page are stored in `kora_jobcreator_business_recipes` and are available immediately.
+`Config.shopItems` and `Config.seeds` are filled by files in `shared/`. Edits take effect after the resource restarts. Business recipes created on a business's Recipes page are stored in `kora_jobcreator_business_recipes` and are available immediately.

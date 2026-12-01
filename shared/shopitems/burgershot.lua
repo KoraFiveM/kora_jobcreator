@@ -1,12 +1,10 @@
--- Shop item lists. A POS module references a list by name; every item in that
--- list may be stocked at that till, and any item carrying a `price` is FIXED at
--- that price -- an employee restocking it is never asked to set one and a boss
--- cannot reprice it in-game.
+-- Shop item lists. A POS module references a list by name. Employees can
+-- deposit items but cannot set or change prices; configure prices here
+-- (or set a manager price before restocking). Items without a known shelf
+-- price remain unavailable for deposit.
 --
--- An item with no `price` is allowed but priced by whoever first stocks it, and
--- that price is then remembered for the till.
---
--- A POS module with no list at all accepts any item, always employee-priced.
+-- A list restricts which items a till accepts. Without a list, the business
+-- Sales Items policy controls accepted items.
 
 Config.shopItems['burgershot'] = {
     { item = 'burger', price = 12 },

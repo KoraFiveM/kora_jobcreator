@@ -3,8 +3,10 @@
   "standardsRevision": "2026-11-12.2",
   "realms": {
     "client": [
+      "client/blip_sprites.lua",
       "client/business.lua",
       "client/creator.lua",
+      "client/functions.lua",
       "client/main.lua",
       "client/payment.lua",
       "client/state.lua"
@@ -13,6 +15,7 @@
       "server/admin.lua",
       "server/config.lua",
       "server/crafting.lua",
+      "server/functions.lua",
       "server/logs.lua",
       "server/main.lua",
       "server/payment.lua",

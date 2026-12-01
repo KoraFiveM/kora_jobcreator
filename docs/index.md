@@ -11,9 +11,9 @@ Current version: see `version` in `fxmanifest.lua`.
 
 ## Features
 
-- **Business console** - `/jobcreator` opens the management app. Admins see every business and can create, rename, reassign and delete them and edit modules; a boss sees only their own business (overview and activity). See [Commands](./commands.md).
+- **Business console** - `/jobcreator` opens the management app with business pages in the Appshell sidebar, including polygon-only multi-location Zones and dedicated Blips, Tills, Closed Shop, Stashes, Stores, Recipes and flat Crafters pages. Admins see every business and can create, rename, reassign and delete them and edit modules; a boss sees only their own business (overview and activity). See [Commands](./commands.md).
 - **Nine module types** - Zone, Blip, StaticEntity, BossMenu, POS, Stash, Crafting, UseableItem and SalesItems. See [Modules](./modules.md).
-- **Tills and closed shops** - staffed tills take itemized payments; a closed shop is a customer shelf staff restock, open only while nobody is working, with fixed or employee-set prices. Shelf stock itself is owned by `kora_inventory`.
+- **Tills and closed shops** - staffed tills take itemized payments; a closed shop is a prop-backed customer shelf employees restock, with **Open Shop** gated by `Config.MaxEmployeesForClosedShop` and **Stock Shop** for employees; `Config.ClosedShop` is the fractional amount withheld from sale revenue. Shelf stock itself is owned by `kora_inventory`.
 - **Employee stores** - Appshell ingredient pickup lists with configurable prices and unlimited supply; no inventory shop or stock count is involved.
 - **Itemized payments** - employees build an Appshell sale from Sales Items and their inventory; the buyer reviews the invoice and chooses cash or card. See [Modules](./modules.md#card-machine).
 - **Business recipes and crafters** - create a crafter for a business, organize its recipes by category, and place multiple locations for each category. Recipes created in one business stay separate from other businesses. See [How to use](./how-to-use.md) and [Database](./database.md).
@@ -37,7 +37,7 @@ Current version: see `version` in `fxmanifest.lua`.
   - [Cross-resource exports](./api/cross-resource-exports.md) - client and server exports.
 - [Modules](./modules.md) - every module type and its fields, tills and the card machine.
 - [Configuration](./configuration.md) - every `config.lua` and server-only option.
-- [Libraries and seeds](./libraries.md) - recipes, shop-item lists and business seeds.
+- [Libraries and seeds](./libraries.md) - shop-item lists and business seeds.
 - [Permissions](./permissions.md) - who may do what.
 - [Events and callbacks](./events.md) - network events, handled events and callback rate limits.
 - [Database](./database.md) - tables and columns.

@@ -11,6 +11,7 @@
 KoraJobCreator = KoraJobCreator or {}
 
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Pos = KoraJobCreator.pos
 local Crafting = KoraJobCreator.crafting
 
@@ -25,26 +26,6 @@ local stashes = {}
 
 local handlers = {}
 
-local function addBoundary(record, module)
-    local coords, distance = State.moduleBoundary(module)
-    for _, point in ipairs(coords) do
-        local duplicate = false
-        for _, existing in ipairs(record.coords) do
-            if existing.x == point.x and existing.y == point.y and existing.z == point.z then
-                existing.distance = math.max(existing.distance or 0, distance)
-                duplicate = true
-                break
-            end
-        end
-        if not duplicate then
-            record.coords[#record.coords + 1] = {
-                x = point.x, y = point.y, z = point.z, w = point.w, distance = distance,
-            }
-        end
-    end
-    record.distance = math.max(record.distance or 0, distance)
-end
-
 handlers.Stash = function(business, module)
     local record = stashes[module.id]
     if record and record.businessId ~= business.id then
@@ -58,7 +39,7 @@ handlers.Stash = function(business, module)
     elseif record.module.public ~= module.public then
         Kora.logging.warn('register.stash_access_conflict', 'Stash id has conflicting access across modules', { stashId = module.id })
     end
-    addBoundary(record, module)
+    Functions.addBoundary(record, module)
     exports.kora_inventory:RegisterStash(module.id, record.module.label or business.label,
         record.module.slots, record.module.weight, false,
         record.module.public and nil or { [business.job] = 0 }, record.coords, record.distance)

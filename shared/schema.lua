@@ -17,6 +17,7 @@ local S = {}
 KoraJobCreator.schema = S
 
 local MAX_POLY_POINTS = 64
+local MAX_ZONE_LOCATIONS = 16
 local MAX_ENTITY_COORDS = 32
 local BLIP_CATEGORY_IDS = Kora.blips.getCategoryIds()
 
@@ -86,13 +87,12 @@ end
 ---  `model` -- a spawned or existing entity only
 ---  `any`   -- a target zone or a target entity, the builder picks
 ---
----`startup` modules are created as soon as a business is known. Everything else
----is created lazily when the player enters the business's Zone, and torn down
----again on exit -- a server with fifty businesses should not hold fifty tills'
----worth of targets and props in memory at once. A business with no Zone module
----has nothing to trigger that, so all of its modules are treated as startup.
+---`startup` modules are created as soon as a business is known. Entity-anchored
+---modules and locations are also created at startup, and persist across Zone exits.
+---Zone-only modules are created when the player enters the business's Zone and
+---torn down on exit. Without a Zone module, all modules are startup modules.
 S.moduleTypes = {
-    { type = 'Zone',         label = 'Zone (business perimeter)', interaction = 'zone',  startup = true },
+    { type = 'Zone',         label = 'Business zones',             interaction = 'zone',  startup = true, unique = true },
     { type = 'Blip',         label = 'Map blip',                  interaction = 'none',  startup = true },
     { type = 'StaticEntity', label = 'Static prop / ped',         interaction = 'model' },
     { type = 'BossMenu',     label = 'Boss menu',                 interaction = 'any' },
@@ -174,6 +174,9 @@ end
 local function normaliseAnchor(mod, out, allowed, optional)
     if allowed == 'none' then return true end
 
+    -- Business perimeters use an array of independently drawn polygons.
+    if allowed == 'zone' and mod.moduleType == 'Zone' and mod.zones ~= nil then return true end
+
     local zoneType = str(mod.zoneType, 16)
     zoneType = zoneType and zoneType:lower() or nil
 
@@ -225,15 +228,52 @@ local function itemName(value)
 end
 S.itemName = itemName
 
----A placed point a category opens from: coordinates plus, optionally, the prop
----model the builder aimed at when placing it.
+---A placed category/store target: an entity point, box zone or polygon zone.
 ---@param raw any
 ---@return table|nil
 local function location(raw)
+    if type(raw) == 'table' and raw.zoneType then
+        local zoneType = str(raw.zoneType, 16)
+        zoneType = zoneType and zoneType:lower()
+        if zoneType ~= 'box' and zoneType ~= 'poly' then return nil end
+
+        local point = S.coords(raw.coords)
+        local out = { zoneType = zoneType }
+        if zoneType == 'box' then
+            local size = type(raw.size) == 'table' and raw.size or nil
+            local x = size and num(size.x or size[1], 0.05, 200.0)
+            local y = size and num(size.y or size[2], 0.05, 200.0)
+            local z = size and num(size.z or size[3], 0.05, 200.0)
+            if not point or not x or not y or not z then return nil end
+            out.coords, out.size = point, { x = x, y = y, z = z }
+            out.rotation = num(raw.rotation) or 0.0
+            return out
+        end
+
+        if type(raw.points) ~= 'table' then return nil end
+        out.points = {}
+        local x, y, z = 0.0, 0.0, 0.0
+        for _, rawPoint in ipairs(raw.points) do
+            local vertex = S.coords(rawPoint)
+            if not vertex then return nil end
+            out.points[#out.points + 1] = { x = vertex.x, y = vertex.y, z = vertex.z }
+            x, y, z = x + vertex.x, y + vertex.y, z + vertex.z
+            if #out.points > MAX_POLY_POINTS then return nil end
+        end
+        if #out.points < 3 then return nil end
+        point = point or { x = x / #out.points, y = y / #out.points, z = z / #out.points, w = 0.0 }
+        out.coords = point
+        out.thickness = num(raw.thickness, 0.1, 100.0) or 4.0
+        return out
+    end
+
     local point = S.coords(raw)
     if not point then return nil end
     local model = type(raw) == 'table' and str(raw.model, 64) or nil
-    if model then point.model = model end
+    if model then
+        point.model = model
+        point.spawn = bool(raw.spawn)
+    end
     return point
 end
 
@@ -294,6 +334,77 @@ end
 local payloads = {}
 
 payloads.Zone = function(mod, out)
+    local rawZones = mod.zones
+    if rawZones == nil and mod.zoneType then
+        local legacyType = tostring(mod.zoneType):lower()
+        if legacyType == 'sphere' or legacyType == 'box' then
+            local center = S.coords(mod.coords)
+            if not center then return false, 'a legacy business zone needs coords' end
+            local points, thickness
+            if legacyType == 'sphere' then
+                local radius = num(mod.radius, 0.1, 100.0) or 1.5
+                points, thickness = {}, math.min(radius * 2, 100.0)
+                for index = 1, 24 do
+                    local angle = (index - 1) * (math.pi * 2 / 24)
+                    points[index] = { x = center.x + math.cos(angle) * radius,
+                        y = center.y + math.sin(angle) * radius, z = center.z - thickness / 2 }
+                end
+            else
+                local size = type(mod.size) == 'table' and mod.size or {}
+                local width = num(size.x or size[1], 0.05, 200.0)
+                local length = num(size.y or size[2], 0.05, 200.0)
+                local height = num(size.z or size[3], 0.05, 200.0)
+                if not width or not length or not height then return false, 'a legacy box business zone needs a size' end
+                local rotation = math.rad(num(mod.rotation) or 0.0)
+                local cosRotation, sinRotation = math.cos(rotation), math.sin(rotation)
+                points, thickness = {}, math.min(height, 100.0)
+                for _, corner in ipairs({
+                    { x = -width / 2, y = -length / 2 }, { x = width / 2, y = -length / 2 },
+                    { x = width / 2, y = length / 2 }, { x = -width / 2, y = length / 2 },
+                }) do
+                    points[#points + 1] = {
+                        x = center.x + corner.x * cosRotation - corner.y * sinRotation,
+                        y = center.y + corner.x * sinRotation + corner.y * cosRotation,
+                        z = center.z - thickness / 2,
+                    }
+                end
+            end
+            rawZones = { { zoneType = 'poly', coords = center, points = points, thickness = thickness } }
+        else
+            rawZones = { mod }
+        end
+    end
+    if type(rawZones) ~= 'table' then return false, 'a business Zone needs a list of polygon zones' end
+
+    out.zones = {}
+    for _, rawZone in ipairs(rawZones) do
+        if type(rawZone) ~= 'table' then return false, 'a polygon zone is malformed' end
+        local zoneType = str(rawZone.zoneType, 16)
+        if zoneType and zoneType:lower() ~= 'poly' then return false, 'business Zone entries must be poly zones' end
+        if type(rawZone.points) ~= 'table' then return false, 'a polygon zone needs points' end
+
+        local center = S.coords(rawZone.coords)
+        if not center then
+            local x, y, z, count = 0.0, 0.0, 0.0, 0
+            for _, rawPoint in ipairs(rawZone.points) do
+                local point = S.coords(rawPoint)
+                if not point then return false, 'a polygon point is malformed' end
+                x, y, z, count = x + point.x, y + point.y, z + point.z, count + 1
+            end
+            if count > 0 then center = { x = x / count, y = y / count, z = z / count, w = 0.0 } end
+        end
+        if not center then return false, 'a polygon zone needs at least 3 points' end
+
+        local zone = { zoneType = 'poly', coords = center }
+        local ok, err = zoneValidators.poly(rawZone, zone)
+        if not ok then return false, err end
+        out.zones[#out.zones + 1] = zone
+        if #out.zones > MAX_ZONE_LOCATIONS then return false, 'too many business polygon zones' end
+    end
+    if #out.zones == 0 then return false, 'a business Zone needs at least one polygon' end
+
+    -- Drop the old single-anchor representation after converting it to `zones`.
+    out.zoneType, out.coords, out.points, out.thickness, out.size, out.rotation, out.radius = nil, nil, nil, nil, nil, nil, nil
     -- `controlDuty` defaults ON: a perimeter that does not clock you in is the
     -- unusual case, not the common one.
     out.controlDuty = mod.controlDuty ~= false
@@ -304,8 +415,8 @@ payloads.Blip = function(mod, out)
     local coords = S.coords(mod.coords)
     if not coords then return false, 'a blip needs coords' end
     out.coords = coords
-    out.sprite = int(mod.sprite, 0, 900) or 1
-    out.color = int(mod.color, 0, 90) or 1
+    out.sprite = int(mod.sprite, 0, 965) or 1
+    out.color = int(mod.color, 0, 85) or 1
     out.scale = num(mod.scale, 0.1, 3.0) or 0.7
     out.display = int(mod.display, 0, 11) or 4
     out.shortRange = mod.shortRange ~= false
@@ -498,9 +609,18 @@ function S.normaliseRecipe(raw)
         give = give,
         time = int(raw.time, 0, 600000) or 0,
         progressLabel = str(raw.progressLabel, 64),
-        completeLabel = str(raw.completeLabel, 128),
     }
-    if type(raw.anim) == 'table' then
+    if type(raw.animation) == 'table' then
+        if raw.animation.type == 'emote' then
+            local name = str(raw.animation.name, 96)
+            if name then recipe.animation = { type = 'emote', name = name } end
+        elseif raw.animation.type == 'animation' then
+            local dict, clip = str(raw.animation.dict, 96), str(raw.animation.clip, 96)
+            if dict and clip then
+                recipe.animation = { type = 'animation', dict = dict, clip = clip, flag = int(raw.animation.flag, 0, 255) or 47 }
+            end
+        end
+    elseif type(raw.anim) == 'table' then
         local dict, clip = str(raw.anim.dict, 96), str(raw.anim.clip, 96)
         if dict and clip then recipe.anim = { dict = dict, clip = clip, flag = int(raw.anim.flag, 0) or 1 } end
     end
@@ -572,12 +692,16 @@ function S.normaliseModule(raw)
     local ok, err = normaliseAnchor(raw, out, descriptor.interaction, descriptor.optionalAnchor)
     if not ok then return nil, err end
 
+    ok, err = payloads[kind](raw, out)
+    if not ok then return nil, err end
+
     local blip = normaliseBlip(raw.blip)
     if blip then
         -- A module's blip falls back to the module's own anchor when the
         -- builder did not place one separately.
         if not blip.coords then
             blip.coords = out.zoneType and out.coords or (out.coords and out.coords[1])
+                or (out.zones and out.zones[1] and out.zones[1].coords)
         end
         if blip.coords then
             blip.name = blip.name or out.label
@@ -585,8 +709,6 @@ function S.normaliseModule(raw)
         end
     end
 
-    ok, err = payloads[kind](raw, out)
-    if not ok then return nil, err end
     return out
 end
 
@@ -632,11 +754,37 @@ function S.hasPerimeter(business)
     return false
 end
 
+---@param locations table[]?
+---@return boolean
+local function hasModelLocation(locations)
+    for _, location in ipairs(locations or {}) do
+        if type(location.model) == 'string' and location.model ~= '' then return true end
+    end
+    return false
+end
+
+---@param categories table[]?
+---@return boolean
+local function hasModelLocations(categories)
+    for _, category in ipairs(categories or {}) do
+        if hasModelLocation(category.locations) then return true end
+    end
+    return false
+end
+
 ---@param business table
 ---@param module table
 ---@return boolean
 function S.isStartupModule(business, module)
     if not S.hasPerimeter(business) then return true end
+
+    -- Entity anchors must exist and keep their targets even when the player
+    -- leaves the business perimeter. This includes category-owned locations.
+    if module.model or hasModelLocation(module.locations)
+        or hasModelLocations(module.crafters) or hasModelLocations(module.stores) then
+        return true
+    end
+
     local descriptor = S.moduleType[module.moduleType]
     return descriptor ~= nil and descriptor.startup == true
 end

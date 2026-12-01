@@ -7,7 +7,7 @@ sidebar_position: 5
 
 ## Client
 
-The till's **Take a payment** option opens an Appshell sale builder. It lists the business's Sales Items, shows the employee's on-hand quantity and item image, and lets the employee choose a quantity and unit price. The portable `cardmachine` player target opens the same builder with the selected customer prefilled. The seller chooses a customer from the player list, including themselves.
+The till's **Take a payment** option opens an Appshell sale builder. It lists the business's Sales Items, shows the employee's on-hand quantity and item image, and shows the business price and lets the employee choose a quantity. The portable `cardmachine` player target opens the same builder with the selected customer prefilled. The seller chooses a customer from the player list, including themselves.
 
 The buyer receives an itemized Appshell invoice and chooses to pay with cash, pay by card, or decline. Cash debits the `cash` account and card debits the `bank` account. Different players must remain within `Config.payment.distance` when the sale is completed. A till sale requires the employee to be at that till; a portable sale requires the employee to carry the configured card machine item.
 
@@ -15,7 +15,7 @@ Namespace: `Kora.callback` · Source: `client/payment.lua`
 
 ## Server
 
-The server validates that the business belongs to the seller's current job, every item is on the business Sales Items list, the seller still has the selected quantities, and the buyer approves the exact invoice. It removes the seller's items and charges the buyer only after approval. Failed payment or business-account credit attempts trigger an item restore and buyer refund.
+The server validates that the business belongs to the seller's current job, every item is on the business Sales Items list, the seller still has the selected quantities, and the buyer approves the exact invoice. After approval, it charges the buyer and transfers the sold items into the buyer's inventory. If the buyer is the seller, the items return to that same inventory while the selected account is charged. Failed payment restores seller items; failed business-account credit attempts also try to remove delivered items before restoring the seller and refunding the buyer.
 
 Namespace: `Kora.callback` · Source: `server/payment.lua`
 
@@ -28,9 +28,13 @@ Namespace: `Kora.callback` · Source: `server/payment.lua`
 | `distance` | number | Maximum distance between different seller and buyer players (default `5.0`). |
 | `maxAmount` | integer | Hard cap on one sale (default 1,000,000). |
 
+### `Kora.callback.trigger('kora_jobcreator:server:saleCatalog', businessId, moduleId)`
+
+Returns Sales Items with their current prices. Requires the business job and proximity to the staffed till, or a portable card machine when `moduleId` is omitted. Unpriced rows have no `price` field. Rate limited to 10 calls per 10 seconds.
+
 ### `Kora.callback.trigger('kora_jobcreator:server:requestPayment', target, businessId, moduleId, items)`
 
-Request an item sale. The buyer can be the seller. The client supplies item names, quantities and unit prices, but the server validates the catalog, inventory and total before asking the customer to approve it.
+Request an item sale. The buyer can be the seller. The client sends item names, quantities and displayed unit prices. The server uses the current business prices to compute the total and rejects a stale quote before charging.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -40,7 +44,7 @@ Request an item sale. The buyer can be the seller. The client supplies item name
 | `moduleId` | string or `false` | Till id for an in-world till sale; pass `false` for a portable card machine sale. |
 | `items` | table[] | Array of `{ item, amount, unitPrice }` sale lines. |
 
-Returns `true` after a completed sale, otherwise `false, error`. After the buyer approves, `Config.payment.commission` goes to the seller's bank and the remaining proceeds go to the business account. The callback is rate-limited to 5 calls per 15 seconds.
+Returns `true` after a completed sale, otherwise `false, error`. After approval, sold items transfer to the buyer's inventory, `Config.payment.commission` goes to the seller's bank, and remaining proceeds go to the business account. The buyer may be the seller. The callback is rate-limited to 5 calls per 15 seconds.
 
 ```lua
 Kora.callback.trigger('kora_jobcreator:server:requestPayment', 47, 'burgershot', 'burgershot_till', {
