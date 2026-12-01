@@ -215,7 +215,7 @@ Shop stock and stash contents live in kora_inventory's own tables.
 ## Tests
 
 ```sh
-test/run.sh          # LUA=lua5.4 test/run.sh to pick an interpreter
+.workspace/test/run.sh          # LUA=lua5.4 .workspace/test/run.sh to pick an interpreter
 ```
 
 Plain Lua, no FiveM and no database. The schema is exercised for real; the
@@ -223,4 +223,4 @@ server and client files are checked against the invariants that matter —
 authorisation, rate limits, rollbacks, and the threading rules around kora_lib's
 shared zone tick and kora_target's shared target loop.
 
-Full documentation: see [docs/](docs/index.md).
+Full documentation: see [.workspace/docs/](.workspace/docs/index.md).

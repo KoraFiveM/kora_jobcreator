@@ -223,8 +223,7 @@ function Pos.credit(job, amount, reason)
     if amount <= 0 then return true end
     if not bossMenuReady() then return false, 'no business account resource is running' end
     ---@type KoraBossMenuLedgerExports
-    local bossMenu = exports.kora_bossmenu
-    return bossMenu:addBusinessMoney(job, amount, reason)
+    return Kora.bridge.addSocietyMoney(job, amount, reason)
 end
 
 ---@param job string
@@ -236,8 +235,7 @@ function Pos.debit(job, amount, reason)
     if amount <= 0 then return true end
     if not bossMenuReady() then return false, 'no business account resource is running' end
     ---@type KoraBossMenuLedgerExports
-    local bossMenu = exports.kora_bossmenu
-    return bossMenu:removeBusinessMoney(job, amount, reason)
+    return Kora.bridge.removeSocietyMoney(job, amount, reason)
 end
 
 ---@param businessId string
@@ -416,7 +414,7 @@ function Pos.intake(src, shopId)
     if not next(moved) then
         intaking[shopId] = nil
         if next(rejected) then
-            Kora.notify.send(src, { title = Config.notifyTitle, message = 'Some items could not be stocked. Check accepted items and configured shop prices.', type = 'error' })
+            Kora.bridge.sendNotify(src, { title = Config.notifyTitle, message = 'Some items could not be stocked. Check accepted items and configured shop prices.', type = 'error' })
         end
         return
     end
@@ -424,7 +422,7 @@ function Pos.intake(src, shopId)
     local ok, err = exports.kora_inventory:SetShopItems(shopId, shelf)
     if not ok then
         intaking[shopId] = nil
-        Kora.notify.send(src, { title = Config.notifyTitle, message = 'The shelf is full.', type = 'error' })
+        Kora.bridge.sendNotify(src, { title = Config.notifyTitle, message = 'The shelf is full.', type = 'error' })
         Kora.logging.warn('pos.stock_failed', 'Could not stock shop', { shopId = shopId, error = tostring(err) })
         return
     end
@@ -441,14 +439,14 @@ function Pos.intake(src, shopId)
     for name, amount in pairs(moved) do summary[#summary + 1] = ('%dx %s'):format(amount, name) end
     table.sort(summary)
 
-    Kora.notify.send(src, {
+    Kora.bridge.sendNotify(src, {
         title = Config.notifyTitle,
         message = ('Stocked %s.'):format(table.concat(summary, ', ')),
         type = 'success',
     })
 
     if next(rejected) then
-        Kora.notify.send(src, { title = Config.notifyTitle, message = 'Some items were left behind because the till does not accept them or has no shop price configured.', type = 'warning' })
+        Kora.bridge.sendNotify(src, { title = Config.notifyTitle, message = 'Some items were left behind because the till does not accept them or has no shop price configured.', type = 'warning' })
     end
 
     Logs.record(business, {
@@ -508,7 +506,7 @@ local function settleSale(src, business, module, details)
                 local paid = exports.kora_core:addMoney(employee.source, 'bank', requested, 'kora_jobcreator-sale-commission')
                 if paid then
                     commission = requested
-                    Kora.notify.send(employee.source, {
+                    Kora.bridge.sendNotify(employee.source, {
                         title = Config.notifyTitle,
                         message = ('Stock commission: $%d'):format(commission),
                         type = 'success',

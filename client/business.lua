@@ -118,9 +118,6 @@ local function attachLocation(business, scope, location, options, distance)
     return false
 end
 
----@class KoraBossMenuClientExports
----@field openBossMenu fun(self: KoraBossMenuClientExports)
-
 local function newScope()
     return { zones = {}, blips = {}, entities = {}, targets = {}, modules = {} }
 end
@@ -791,9 +788,7 @@ local function openBossMenu(business)
     if GetResourceState('kora_bossmenu') ~= 'started' then
         return Client.notify('The boss menu is unavailable.', 'error')
     end
-    ---@type KoraBossMenuClientExports
-    local bossMenu = exports.kora_bossmenu
-    bossMenu:openBossMenu()
+    Kora.bridge.openBossMenu()
 end
 
 local function openPriceEditor(business, module)

@@ -302,13 +302,13 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
 
         local method = account == 'cash' and 'cash' or 'card'
         pcall(function()
-            Kora.notify.send(target, {
+            Kora.bridge.sendNotify(target, {
                 title = Config.notifyTitle, message = ('Paid %s $%d by %s.'):format(business.label, total, method), type = 'success',
             })
         end)
         if src ~= target then
             pcall(function()
-                Kora.notify.send(src, { title = Config.notifyTitle, message = ('Sold items for $%d.'):format(total), type = 'success' })
+                Kora.bridge.sendNotify(src, { title = Config.notifyTitle, message = ('Sold items for $%d.'):format(total), type = 'success' })
             end)
         end
 

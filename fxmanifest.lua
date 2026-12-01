@@ -3,8 +3,8 @@ game 'gta5'
 lua54 'yes'
 
 name 'kora_jobcreator'
-author 'qbcore2'
-version '0.2.1'
+author 'Jamie'
+version '1.0.0'
 description 'kora_lib-native in-game job and business creator'
 
 dependency 'kora_lib'
@@ -53,5 +53,4 @@ client_scripts {
     'client/main.lua',
 }
 
--- kora_qa: Gherkin test scenarios (converted legacy tests), see [kora]/kora_qa/README.md
-qa_feature 'tests/*.feature'
+server_script 'server/kora_versioncheck.lua'
