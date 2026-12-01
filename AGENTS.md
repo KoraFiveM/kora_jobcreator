@@ -27,7 +27,6 @@ server/admin.lua        creator callbacks + resource exports
 server/main.lua         boot sequence (loads last)
 client/{state,business,payment,creator,main}.lua
 .workspace/docs/        user docs (published site)
-.workspace/qa/          kora_qa scenarios
 .workspace/test/        smoke tests
 ```
 
