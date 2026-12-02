@@ -46,6 +46,10 @@ env.Kora = {
     notify = { send = noop },
     sql = {
         execute = function(sql, params) sqlWrites[#sqlWrites + 1] = { sql = sql, params = params }; return true end,
+        transaction = function(statements)
+            for _, entry in ipairs(statements) do sqlWrites[#sqlWrites + 1] = entry end
+            return true
+        end,
         executeAsync = noop, query = function() return {} end,
     },
     distance = { player = function(src, point, distance)
@@ -67,10 +71,10 @@ env.exports = setmetatable({
         transaction = function(_, src, definition) transactions[#transactions + 1] = { src = src, definition = copy(definition) }; return true end,
     },
     kora_inventory = setmetatable({ CanCraftItems = function() return true end }, { __index = function() return noop end }),
-    kora_bossmenu = {
-        removeBusinessMoney = function(_, job, amount) debits[#debits + 1] = { job = job, amount = amount }; return true end,
-        addBusinessMoney = function() return true end,
-        getBusinessBalance = function() return 100 end,
+    kora_banking = {
+        GetAccount = function() return { account_type = 'job', account_balance = 100 } end,
+        RemoveMoney = function(_, job, amount) debits[#debits + 1] = { job = job, amount = amount }; return true end,
+        AddMoney = function() return true end,
     },
 }, { __call = noop })
 

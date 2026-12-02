@@ -13,9 +13,7 @@ local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 local Staff = KoraJobCreator.staff
 local Recipes = KoraJobCreator.recipes
-
----@class KoraBossMenuBalanceExports
----@field getBusinessBalance fun(self: KoraBossMenuBalanceExports, jobName: string): number?, string?
+local Pos = KoraJobCreator.pos
 
 ---@param business table
 ---@return table[] a detached copy of the module list
@@ -185,6 +183,47 @@ Kora.callback.register('kora_jobcreator:server:removeModule', function(src, busi
     return true
 end, { rateLimit = { max = 20, window = 30000 } })
 
+Kora.callback.register('kora_jobcreator:server:saveUseable', function(src, businessId, name, behavior)
+    local business, err = authorise(src, businessId, true)
+    if not business then return false, err end
+    local item = S.itemName(name)
+    if not item then return false, 'Choose an item from Sales Items.' end
+
+    local modules = copyModules(business)
+    local position
+    for index, module in ipairs(modules) do
+        if module.moduleType == 'UseableItem' and module.item == item then
+            position = index
+            break
+        end
+    end
+
+    if behavior == false then
+        if not position then return false, 'That item has no useable behavior here.' end
+        table.remove(modules, position)
+    else
+        if not S.sellsItem(business, item) then return false, 'Choose an item from Sales Items.' end
+        if type(behavior) ~= 'table' or (behavior.useType ~= 'status' and behavior.useType ~= 'package') then
+            return false, 'Choose status changes or package contents.'
+        end
+        local module, moduleErr = S.normaliseModule({
+            moduleType = 'UseableItem', item = item, useType = behavior.useType,
+            status = behavior.status, contents = behavior.contents,
+            time = behavior.time, progressLabel = behavior.progressLabel, animation = behavior.animation,
+        })
+        if not module then return false, moduleErr end
+        modules[position or #modules + 1] = module
+    end
+
+    local saved, saveErr = State.persist({ id = business.id, label = business.label, job = business.job, modules = modules })
+    if not saved then return false, saveErr end
+    Logs.record(saved, {
+        category = 'admin', src = src,
+        message = ('%s useable behavior for %s.'):format(behavior == false and 'Removed' or 'Saved', item),
+    })
+    return true
+end, { rateLimit = { max = 20, window = 30000 } })
+
 Kora.callback.register('kora_jobcreator:server:logs', function(src, businessId, limit)
     local business, err = authorise(src, businessId, false)
     if not business then return nil, err end
@@ -194,10 +233,7 @@ end, { rateLimit = { max = 10, window = 10000 } })
 Kora.callback.register('kora_jobcreator:server:balance', function(src, businessId)
     local business, err = authorise(src, businessId, false)
     if not business then return nil, err end
-    if GetResourceState('kora_bossmenu') ~= 'started' then return nil, 'No business account resource is running.' end
-    ---@type KoraBossMenuBalanceExports
-    local bossMenu = exports.kora_bossmenu
-    return bossMenu:getBusinessBalance(business.job)
+    return Pos.balance(business.job)
 end, { rateLimit = { max = 10, window = 10000 } })
 
 exports('getBusinesses', function() return State.snapshot(true) end)

@@ -64,6 +64,26 @@ local function apply(definitions)
     Creator.refresh()
 end
 
+Kora.callback.register('kora_jobcreator:client:useableProgress', function(item, settings)
+    exports.kora_inventory:closeInventory()
+    return Client.playProgress(settings, ('Using %s'):format(Client.itemLabel(item)))
+end)
+
+RegisterNetEvent('kora_jobcreator:client:useableVitals', function(health, armor)
+    if source ~= 65535 then return end
+    local ped = PlayerPedId()
+    if IsEntityDead(ped) then return end
+    local metadata = exports.kora_core:getPlayerData({ 'metadata' })
+    if metadata and (metadata.isdead or metadata.inlaststand) then return end
+
+    if health then
+        SetEntityHealth(ped, math.max(0, math.min(GetEntityMaxHealth(ped), GetEntityHealth(ped) + health)))
+    end
+    if armor then
+        SetPedArmour(ped, math.max(0, math.min(100, GetPedArmour(ped) + armor)))
+    end
+end)
+
 RegisterNetEvent('kora_jobcreator:client:sync', apply)
 
 RegisterNetEvent('kora_jobcreator:client:business', function(id, definition)

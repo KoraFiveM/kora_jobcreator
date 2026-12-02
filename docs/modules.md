@@ -67,7 +67,7 @@ Adds a target option that calls `openBossMenu` on `kora_bossmenu`. Only shown to
 
 A point-of-sale fixture. Create staffed tills on the **Tills** Appshell page and closed shops on their separate **Closed Shop** page. Their settings are edited in the same Appshell.
 
-- **Staffed tills** are for employees to charge customers from the Sales Items list. The employee commission is set per till as a percentage. The remainder goes to the business. Bosses of the job also get **Open boss menu** and **Adjust prices** at the till.
+- **Staffed tills** are for employees to charge customers from the Sales Items list. The employee receives the selected till’s commission in their bank. The remainder goes to the job account in `kora_banking`. Bosses of the job also get **Open boss menu** and **Adjust prices** at the till.
 - **Closed shops** are prop-backed shelves. The target has exactly **Open Shop** and **Stock Shop**. Open Shop presents customers with a searchable Appshell catalog; they choose an item, quantity and cash or card, then buy it. Each item appears once with its combined stock. Stock Shop opens Appshell with the employee's carried items; employees choose a quantity and deposit it directly to the shelf. A populated Sales Items list controls what appears; otherwise the till's Config.shopItems rules apply. Open Shop is available only while the in-zone employee count is below Config.MaxEmployeesForClosedShop (default 2, meaning zero or one employee present). Config.ClosedShop is the fraction of each sale withheld from the business, such as 0.05 or 0.10. A business Zone is required.
 - Till placement supports `prop_till_01`, `prop_till_02`, `prop_till_03`, a custom prop model, or no prop. Selected models spawn locally through `Kora.entities.create` and receive an entity target; no-prop tills use a box-zone target. Stashes and stores follow the same model-or-box behavior. Closed shops require a prop model, which is spawned locally.
 
@@ -105,7 +105,7 @@ One per business, built from the **Sales Items** and **Stores** Appshell pages. 
 | --- | --- |
 | `items` | Up to 200 item names staff may sell through itemized payments. Also what a closed shop accepts when non-empty. |
 | `stores` | Up to 32 employee stores, each `{ id, label, payFrom, items, locations }`. |
-| `stores[].payFrom` | `player` (default; charged from `Config.stores.account`) or `business` (debited from the business account through `kora_bossmenu`). |
+| `stores[].payFrom` | `player` (default; charged from `Config.stores.account`) or `business` (debited from the business account through `kora_banking`). |
 | `stores[].items` | Up to 100 `{ item, price }` entries; `price` is 0 to `Config.pos.maxPrice`. |
 | `stores[].locations` | Up to 16 points, placed at a prop or at a box-zone target. |
 
@@ -113,23 +113,28 @@ A store location shows "Browse (store)" to employees. The Appshell catalog lists
 
 ### UseableItem
 
-Binds an item to a use handler. No anchor.
+Binds an item to an inventory use handler. On the **Useable Items** creator page, choose a Sales Item and set either status changes or package contents. Items already claimed by another business or registered by another resource are unavailable. Remove the useable behavior before taking the item off the sales list.
 
 | Field | Notes |
 | --- | --- |
-| `item` | Required, lower-cased. Bound once; if another business already holds the binding, a `register.item_handler_exists` warning is logged and the second is not bound. |
-| `consume` | Items taken per use, 0 to 100, default 1. Refunded if the outcome fails. |
-| `useType` | `reward` (default) or `recipe`. |
+| `item` | Required, lower-cased. One business can define the behavior for each item. |
+| `consume` | `status` and `package` consume one item. Existing `reward` and `recipe` definitions accept 0 to 100, default 1. |
+| `useType` | `status`, `package`, `reward` (legacy default) or `recipe`. |
+| `status` | For `status`: signed whole-number changes from -100 to 100 for `health`, `hunger` (Food), `armor`, `thirst` or `stress`. Zero leaves a status unchanged. |
+| `time` | Progress duration in milliseconds, from 0 to 20000. New items default to 2500 in the creator. Zero or an omitted duration gives instant use. |
+| `progressLabel` | Label shown while using the item. Defaults to `Using` followed by the item label. |
+| `animation` | Optional. Select an emote name or enter an animation dictionary, clip and flag. |
+| `contents` | For `package`: up to 16 distinct registered items with an `item` name and `amount` from 1 to 1000. One use grants all contents in one inventory transaction. |
 | `rewards` | For `reward`: non-empty list of `item` (or `name`), `amount` (1-1000, default 1), `chance` (relative weight, default 1). |
 | `rolls` | For `reward`: picks per use, 1 to 20, default 1. Uses `Kora.rewards.generate` in weighted mode. |
 | `recipe` | For `recipe`: id from the business's Recipes page. Recipes are private to each business. |
 
-Anyone with the item can use it; there is no job check.
+Anyone with the item can use it through the inventory. Status or package effects apply after the progress bar completes. Cancelling leaves the item intact. A package also stays intact if the player cannot carry all its contents.
 
 ## Card machine
 
 The till's "Take a payment" option opens the Appshell sale builder. The portable player target is also available to employees holding `Config.payment.item`; it opens the same sale builder with the targeted customer prefilled. The seller sees items selected in Sales Items, their on-hand quantities and images. The seller chooses quantities at the current business prices, then chooses the buyer from the player list. The buyer may be the seller.
 
-The buyer reviews the invoice and chooses cash, card, or decline. The server rechecks the catalog, seller inventory, buyer funds, and distance between different players. Cash debits the buyer's `cash` account; card debits `bank`. After approval, the seller's items are removed and transferred into the buyer's inventory as part of the payment transaction. This also supports selling to yourself: the item returns to your inventory while the selected account is charged. The employee receives `floor(total * Config.payment.commission)` in their bank and the remainder is credited to the business account. If payment fails, seller items are restored. If business credit fails, the resource attempts to remove delivered items, restore the seller's inventory, and refund the buyer.
+The buyer reviews the invoice and chooses cash, card, or decline. The server rechecks the catalog, seller inventory, buyer funds, and distance between different players. Cash debits the buyer's `cash` account; card debits `bank`. After approval, the seller's items are removed and transferred into the buyer's inventory as part of the payment transaction. This also supports selling to yourself: the item returns to your inventory while the selected account is charged. The employee receives the till’s configured percentage rounded down to whole dollars. Portable payments use `Config.payment.commission`. The remainder goes to the job account in `kora_banking`. If payment fails, seller items are restored. If business credit fails, the resource attempts to remove delivered items, restore the seller's inventory, and refund the buyer.
 
-Only items on the business's Sales Items list and currently carried by the seller can be sold. A boss can set prices for every Sales Item at a staffed till. Saved prices apply to both customer charges and closed shops. A sale is capped at `Config.payment.maxAmount`. One sale per employee and one invoice per buyer may be in flight at a time.
+Only items on the business's Sales Items list and currently carried by the seller can be sold. New Sales Items start at $1 unless they already have a saved price. A boss can change prices in the searchable grid at a staffed till. Saved prices apply to customer charges and closed shops. A sale is capped at `Config.payment.maxAmount`. One sale per employee and one invoice per buyer may be in flight at a time.

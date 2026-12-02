@@ -24,17 +24,17 @@ Namespace: `Kora.callback` · Source: `server/payment.lua`
 | Option | Type | Description |
 | --- | --- | --- |
 | `item` | string | Item required for the portable player target (default `cardmachine`). The till option does not require it. |
-| `commission` | number | Fraction of the sale paid to the employee (default `0.10`). |
+| `commission` | number | Portable card machine commission as a fraction (default `0.10`). Staffed tills use their own percentage. |
 | `distance` | number | Maximum distance between different seller and buyer players (default `5.0`). |
 | `maxAmount` | integer | Hard cap on one sale (default 1,000,000). |
 
 ### `Kora.callback.trigger('kora_jobcreator:server:saleCatalog', businessId, moduleId)`
 
-Returns Sales Items with their current prices. Requires the business job and proximity to the staffed till, or a portable card machine when `moduleId` is omitted. Unpriced rows have no `price` field. Rate limited to 10 calls per 10 seconds.
+Returns Sales Items with their current prices. Requires the business job and proximity to the staffed till, or a portable card machine when `moduleId` is omitted. New Sales Items start at $1 unless the business already has a saved price for that item. Rate limited to 10 calls per 10 seconds.
 
 ### `Kora.callback.trigger('kora_jobcreator:server:requestPayment', target, businessId, moduleId, items)`
 
-Request an item sale. The buyer can be the seller. The client sends item names, quantities and displayed unit prices. The server uses the current business prices to compute the total and rejects a stale quote before charging.
+Request an item sale. The buyer can be the seller. The client sends item names, quantities and displayed unit prices. The server computes the total from the current whole-dollar business prices and rejects a stale quote before charging.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Request an item sale. The buyer can be the seller. The client sends item names, 
 | `moduleId` | string or `false` | Till id for an in-world till sale; pass `false` for a portable card machine sale. |
 | `items` | table[] | Array of `{ item, amount, unitPrice }` sale lines. |
 
-Returns `true` after a completed sale, otherwise `false, error`. After approval, sold items transfer to the buyer's inventory, `Config.payment.commission` goes to the seller's bank, and remaining proceeds go to the business account. The buyer may be the seller. The callback is rate-limited to 5 calls per 15 seconds.
+Returns `true` after a completed sale, otherwise `false, error`. After approval, sold items transfer to the buyer's inventory. The selected till's commission percentage determines the employee's bank payout, rounded down to whole dollars. The remainder goes to the job account in `kora_banking`. Portable sales use `Config.payment.commission`. The buyer may be the seller. The callback is rate-limited to 5 calls per 15 seconds.
 
 ```lua
 Kora.callback.trigger('kora_jobcreator:server:requestPayment', 47, 'burgershot', 'burgershot_till', {

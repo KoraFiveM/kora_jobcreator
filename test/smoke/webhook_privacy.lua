@@ -41,6 +41,7 @@ server.Kora = {
 server.KoraJobCreator = {
     register = { business = noop, removeBusiness = noop }, staff = { counts = function() return {} end },
     logs = { record = noop, recent = function() return {} end },
+    pos = { newSalePriceStatement = function() end },
 }
 server.exports = setmetatable({ kora_core = {
     getPlayerData = function(_, src) return players[src] end,

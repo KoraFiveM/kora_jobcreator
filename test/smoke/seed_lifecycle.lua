@@ -148,6 +148,7 @@ local function boot()
     assert(load(stateSource, '@' .. statePath))()
     startupOrder = {}
     KoraJobCreator.pos = { register = function() end, resetBusiness = function() end,
+        newSalePriceStatement = function() end,
         loadPrices = function() startupOrder[#startupOrder + 1] = 'prices' end }
     KoraJobCreator.crafting = { registerUseable = function() end }
     KoraJobCreator.recipes = { load = function() startupOrder[#startupOrder + 1] = 'recipes'; return true end,

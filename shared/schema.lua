@@ -115,6 +115,8 @@ S.MAX_CATEGORY_LOCATIONS = 16
 S.MAX_CATEGORY_RECIPES = 100
 S.MAX_STORE_ITEMS = 100
 S.MAX_RECIPE_ENTRIES = 16
+-- Inventory use and client callbacks share a 30-second timeout by default.
+S.MAX_USEABLE_TIME = 20000
 
 S.moduleType = {}
 for _, entry in ipairs(S.moduleTypes) do S.moduleType[entry.type] = entry end
@@ -589,6 +591,19 @@ local function recipeEntries(raw, what)
     return out
 end
 
+local function normaliseAnimation(raw)
+    if type(raw) ~= 'table' then return nil end
+    if raw.type == 'emote' then
+        local name = str(raw.name, 96)
+        if name then return { type = 'emote', name = name } end
+    elseif raw.type == 'animation' then
+        local dict, clip = str(raw.dict, 96), str(raw.clip, 96)
+        if dict and clip then
+            return { type = 'animation', dict = dict, clip = clip, flag = int(raw.flag, 0, 255) or 47 }
+        end
+    end
+end
+
 ---Business recipes are stored in SQL and edited in-game, so they get the same
 ---treatment as a module: one validator, run before anything is written.
 ---@param raw any
@@ -611,15 +626,7 @@ function S.normaliseRecipe(raw)
         progressLabel = str(raw.progressLabel, 64),
     }
     if type(raw.animation) == 'table' then
-        if raw.animation.type == 'emote' then
-            local name = str(raw.animation.name, 96)
-            if name then recipe.animation = { type = 'emote', name = name } end
-        elseif raw.animation.type == 'animation' then
-            local dict, clip = str(raw.animation.dict, 96), str(raw.animation.clip, 96)
-            if dict and clip then
-                recipe.animation = { type = 'animation', dict = dict, clip = clip, flag = int(raw.animation.flag, 0, 255) or 47 }
-            end
-        end
+        recipe.animation = normaliseAnimation(raw.animation)
     elseif type(raw.anim) == 'table' then
         local dict, clip = str(raw.anim.dict, 96), str(raw.anim.clip, 96)
         if dict and clip then recipe.anim = { dict = dict, clip = clip, flag = int(raw.anim.flag, 0) or 1 } end
@@ -640,7 +647,31 @@ function S.normaliseRecipe(raw)
     return recipe
 end
 
-local useTypes = { reward = true, recipe = true }
+S.useableStatuses = {
+    { id = 'health', label = 'Health' },
+    { id = 'hunger', label = 'Food (hunger)' },
+    { id = 'armor', label = 'Armor' },
+    { id = 'thirst', label = 'Thirst' },
+    { id = 'stress', label = 'Stress' },
+}
+
+local useTypes = { reward = true, recipe = true, status = true, package = true }
+
+function S.isSalesUseable(module)
+    return module.moduleType == 'UseableItem' and (module.useType == 'status' or module.useType == 'package')
+end
+
+function S.sellsItem(business, item)
+    for _, module in ipairs(business.modules) do
+        if module.moduleType == 'SalesItems' then
+            for _, name in ipairs(module.items) do
+                if name == item then return true end
+            end
+            return false
+        end
+    end
+    return false
+end
 
 payloads.UseableItem = function(mod, out)
     local item = str(mod.item, 64)
@@ -648,7 +679,53 @@ payloads.UseableItem = function(mod, out)
     out.item = item:lower()
     out.consume = int(mod.consume, 0, 100) or 1
     out.useType = (str(mod.useType, 16) or 'reward'):lower()
-    if not useTypes[out.useType] then return false, 'useType must be reward or recipe' end
+    if not useTypes[out.useType] then return false, 'useType must be status, package, reward or recipe' end
+
+    if S.isSalesUseable(out) then
+        local time = num(mod.time == nil and 0 or mod.time, 0, S.MAX_USEABLE_TIME)
+        if not time or time % 1 ~= 0 then
+            return false, ('Progress duration must be a whole number from 0 to %d ms.'):format(S.MAX_USEABLE_TIME)
+        end
+        out.time = math.floor(time)
+        out.progressLabel = str(mod.progressLabel, 64)
+        out.animation = normaliseAnimation(mod.animation)
+        if mod.animation ~= nil and not out.animation then return false, 'Enter an emote name or animation dictionary and clip.' end
+        if (out.useType == 'status' and mod.contents ~= nil) or (out.useType == 'package' and mod.status ~= nil) then
+            return false, 'Choose either status changes or package contents.'
+        end
+    end
+
+    if out.useType == 'status' then
+        if type(mod.status) ~= 'table' then return false, 'Choose at least one status change.' end
+        out.consume, out.status = 1, {}
+        for _, status in ipairs(S.useableStatuses) do
+            if mod.status[status.id] ~= nil then
+                local value = num(mod.status[status.id], -100, 100)
+                if not value or value % 1 ~= 0 then return false, 'Status changes must be whole numbers from -100 to 100.' end
+                if value ~= 0 then out.status[status.id] = math.floor(value) end
+            end
+        end
+        if not next(out.status) then return false, 'Choose at least one status change.' end
+        return true
+    end
+
+    if out.useType == 'package' then
+        if type(mod.contents) ~= 'table' or #mod.contents == 0 or #mod.contents > S.MAX_RECIPE_ENTRIES then
+            return false, ('A package needs 1 to %d contents.'):format(S.MAX_RECIPE_ENTRIES)
+        end
+        out.consume, out.contents = 1, {}
+        local seen = {}
+        for _, entry in ipairs(mod.contents) do
+            local name = type(entry) == 'table' and itemName(entry.item) or nil
+            local amount = name and num(entry.amount, 1, 1000)
+            if not amount or amount % 1 ~= 0 then return false, 'Each package item needs a whole amount from 1 to 1000.' end
+            if name == out.item then return false, 'A package cannot contain itself.' end
+            if seen[name] then return false, 'Each item can appear once in the package.' end
+            seen[name] = true
+            out.contents[#out.contents + 1] = { item = name, amount = math.floor(amount) }
+        end
+        return #out.contents > 0, 'A package needs at least one item.'
+    end
 
     if out.useType == 'recipe' then
         local recipe = str(mod.recipe, 64)
