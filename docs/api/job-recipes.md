@@ -50,10 +50,10 @@ See [Crafting](./crafting.md).
 
 ### `kora_jobcreator:server:purchaseStoreItem`
 
-`(businessId, storeId, itemName, amount)` · 10 per 10 s. Checks job, proximity, that the item is in that store, that `amount` is a whole number from 1 to `Config.stores.maxQuantity`, and carrying capacity. The price always comes from the saved store. Prices are rounded down to whole dollars per item when the store definition is saved.
+`(businessId, storeId, itemName, amount)` · 10 per 10 s. Checks job, proximity, that the item is in that store, that `amount` is a whole number from 1 to `Config.stores.maxQuantity`, and carrying capacity. The price always comes from the saved store.
 
 - `payFrom = 'player'`: one `kora_core` transaction removes `price * amount` from `Config.stores.account` and adds the items.
-- `payFrom = 'business'`: the business account is debited through `kora_banking`, then the items are added; if adding fails, the business is refunded.
+- `payFrom = 'business'`: the business account is debited through `kora_bossmenu`, then the items are added; if adding fails, the business is refunded.
 
 Returns `true, message` or `false, error`, and logs the pickup under `stock`. One pickup per player may be in flight.
 

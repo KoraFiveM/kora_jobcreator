@@ -826,8 +826,8 @@ local function openPriceEditor(business, module)
                 title = 'Sales Items',
                 description = 'Prices apply to customer charges and closed shops for this business.',
                 blocks = { {
-                    type = 'list', id = 'sale-prices', title = 'Item prices', layout = 'grid',
-                    cardStyle = 'compact', columns = 3, searchable = true, pageSize = 24,
+                    type = 'list', id = 'sale-prices', title = 'Item prices', layout = 'cards',
+                    cardStyle = 'compact', columns = 1, searchable = true, pageSize = 24,
                     searchPlaceholder = 'Search sales items...', items = rows,
                     empty = 'Add items on the business Sales Items page first.',
                 } },
@@ -837,7 +837,7 @@ local function openPriceEditor(business, module)
 
     Kora.nui.registerApp({
         id = appId, title = ('Adjust prices | %s'):format(catalog.label),
-        icon = 'tag', layout = 'compact', placement = 'right', width = 920, height = 820,
+        icon = 'tag', layout = 'compact', placement = 'right', width = 520,
         navigation = navigation(),
         onAction = function(actionId, context)
             if actionId ~= 'price:set' then return end
@@ -852,7 +852,7 @@ local function openPriceEditor(business, module)
             if not ok then
                 return { notice = { tone = 'destructive', message = message or 'Could not save that price.' } }
             end
-            item.price = math.floor(price)
+            item.price = price
             return { update = { navigation = navigation() }, notice = { tone = 'success', message = 'Price saved.' } }
         end,
     })
@@ -1003,7 +1003,21 @@ openCraftingMenu = function(business, index, module, category)
                 local outputName = recipe.output and recipe.output.item or recipe.label or recipeId
                 local outputItem = Kora.shared.get('items', outputName)
                 local outputLabel = outputItem and outputItem.label or outputName
-                if not Client.playProgress(recipe, ('Crafting %s'):format(outputLabel)) then return end
+                local progress = {
+                    label = recipe.progressLabel or ('Crafting %s'):format(outputLabel),
+                    duration = math.floor(recipe.time), canCancel = true,
+                    disable = { move = true, combat = true, car = true },
+                }
+                local animation = recipe.animation
+                if animation and animation.type == 'emote' then
+                    progress.emote = animation.name
+                elseif animation and animation.type == 'animation' then
+                    progress.anim = { dict = animation.dict, clip = animation.clip, flag = animation.flag }
+                elseif recipe.anim then
+                    progress.anim = recipe.anim
+                end
+                local completed = Kora.progressbar.start(progress)
+                if not completed then return end
             end
             local ok, message = Kora.callback.trigger('kora_jobcreator:server:craft', business.id, index, category.id, recipeId)
             Client.notify(message or (ok and 'Done.' or 'That did not work.'), ok and 'success' or 'error')

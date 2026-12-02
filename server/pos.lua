@@ -13,6 +13,10 @@ local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 local Staff = KoraJobCreator.staff
 
+---@class KoraBossMenuLedgerExports
+---@field addBusinessMoney fun(self: KoraBossMenuLedgerExports, jobName: string, amount: number, reason?: string): boolean, string?
+---@field removeBusinessMoney fun(self: KoraBossMenuLedgerExports, jobName: string, amount: number, reason?: string): boolean, string?
+
 local Pos = {}
 KoraJobCreator.pos = Pos
 
@@ -24,7 +28,6 @@ Pos.shops = shops
 local remembered = {}
 local businessPrices = {}
 local savingPrices = {}
-local DEFAULT_SALE_PRICE = 1
 
 ---@type table<string, true> shops with an intake in flight
 local intaking = {}
@@ -60,16 +63,6 @@ local function finiteNumber(value)
     return number
 end
 
-local function wholeMoney(value)
-    local number = finiteNumber(value)
-    return number and math.tointeger(math.floor(number)) or nil
-end
-
-local function nonnegativePrice(value)
-    local price = wholeMoney(value)
-    if price and price >= 0 then return price end
-end
-
 local function closedShopHasCapacity(business)
     local maximum = math.max(0, math.floor(tonumber(Config.MaxEmployeesForClosedShop) or 1))
     return Staff.countFor(business.id) < maximum
@@ -103,9 +96,9 @@ local function fixedPrices(module)
             restricted = true
             for _, entry in ipairs(list) do
                 local name = type(entry) == 'table' and entry.item or entry
-                local price = type(entry) == 'table' and nonnegativePrice(entry.price) or nil
+                local price = type(entry) == 'table' and tonumber(entry.price) or nil
                 if type(name) == 'string' then
-                    fixed[name:lower()] = price or false
+                    fixed[name:lower()] = price and math.floor(price) or false
                 end
             end
         else
@@ -116,42 +109,10 @@ local function fixedPrices(module)
 end
 
 function Pos.salesItems(business)
-    for _, module in ipairs(business and business.modules or {}) do
+    for _, module in ipairs(business.modules or {}) do
         if module.moduleType == 'SalesItems' then return module.items or {} end
     end
     return {}
-end
-
----New Sales Items get a saved price in the same transaction as the business edit.
-function Pos.newSalePriceStatement(business, previous)
-    local existing = {}
-    for _, item in ipairs(Pos.salesItems(previous)) do existing[item] = true end
-
-    local prices = businessPrices[business.id] or {}
-    local items, params, values = {}, {}, {}
-    for _, item in ipairs(Pos.salesItems(business)) do
-        if not existing[item] and prices[item] == nil then
-            items[#items + 1] = item
-            params[#params + 1] = business.id
-            params[#params + 1] = item
-            params[#params + 1] = DEFAULT_SALE_PRICE
-            values[#values + 1] = '(?,?,?)'
-        end
-    end
-    if #items == 0 then return end
-    return {
-        sql = 'INSERT INTO `kora_jobcreator_sale_prices` (`business`,`item`,`price`) VALUES '
-            .. table.concat(values, ',') .. ' ON DUPLICATE KEY UPDATE `price` = `price`',
-        params = params,
-    }, items
-end
-
-function Pos.cacheDefaultSalePrices(businessId, items)
-    local prices = businessPrices[businessId] or {}
-    for _, item in ipairs(items) do
-        if prices[item] == nil then prices[item] = DEFAULT_SALE_PRICE end
-    end
-    businessPrices[businessId] = prices
 end
 
 local function maxSalePrice()
@@ -170,12 +131,6 @@ function Pos.salePrice(business, itemName)
                 if type(price) == 'number' and price > 0 and price <= maxSalePrice() then return price end
             end
         end
-    end
-
-    -- Existing Sales Items without a saved or configured price get the same
-    -- default. Keep legacy pricing for shelf items outside the Sales Items list.
-    for _, item in ipairs(Pos.salesItems(business)) do
-        if item == itemName then return DEFAULT_SALE_PRICE end
     end
 end
 
@@ -242,10 +197,10 @@ local function loadPrices()
     remembered, businessPrices = {}, {}
     for _, row in ipairs(rows or {}) do
         remembered[row.shop] = remembered[row.shop] or {}
-        remembered[row.shop][row.item] = nonnegativePrice(row.price)
+        remembered[row.shop][row.item] = math.floor(tonumber(row.price) or 0)
     end
     for _, row in ipairs(shared or {}) do
-        local price = nonnegativePrice(row.price)
+        local price = math.tointeger(tonumber(row.price) or 0)
         if price and price > 0 and price <= maxSalePrice() then
             businessPrices[row.business] = businessPrices[row.business] or {}
             businessPrices[row.business][row.item] = price
@@ -255,27 +210,8 @@ local function loadPrices()
 end
 Pos.loadPrices = loadPrices
 
-local function businessAccount(job, create)
-    if GetResourceState('kora_banking') ~= 'started' then
-        return nil, 'Business banking is unavailable.'
-    end
-    local banking = exports.kora_banking
-    local account = banking:GetAccount(job)
-    if not account and create then
-        banking:CreateJobAccount(job, 0)
-        account = banking:GetAccount(job)
-        if not account then return nil, 'Could not open the business bank account.' end
-    end
-    if account and account.account_type ~= 'job' then
-        return nil, 'That bank account is not a job account.'
-    end
-    return account
-end
-
-function Pos.balance(job)
-    local account, err = businessAccount(job)
-    if err then return nil, err end
-    return account and wholeMoney(account.account_balance) or 0
+local function bossMenuReady()
+    return GetResourceState('kora_bossmenu') == 'started'
 end
 
 ---@param job string
@@ -283,16 +219,12 @@ end
 ---@param reason string
 ---@return boolean ok, string|nil err
 function Pos.credit(job, amount, reason)
-    amount = wholeMoney(amount or 0)
-    if not amount then return false, 'Invalid account amount.' end
+    amount = math.floor(amount or 0)
     if amount <= 0 then return true end
-
-    local account, err = businessAccount(job, true)
-    if not account then return false, err end
-    if not exports.kora_banking:AddMoney(job, amount, reason) then
-        return false, 'Could not credit the business bank account.'
-    end
-    return true
+    if not bossMenuReady() then return false, 'no business account resource is running' end
+    ---@type KoraBossMenuLedgerExports
+    local bossMenu = exports.kora_bossmenu
+    return bossMenu:addBusinessMoney(job, amount, reason)
 end
 
 ---@param job string
@@ -300,16 +232,12 @@ end
 ---@param reason string
 ---@return boolean ok, string|nil err
 function Pos.debit(job, amount, reason)
-    amount = wholeMoney(amount or 0)
-    if not amount then return false, 'Invalid account amount.' end
+    amount = math.floor(amount or 0)
     if amount <= 0 then return true end
-
-    local account, err = businessAccount(job)
-    if not account then return false, err or 'The business has no bank funds.' end
-    if not exports.kora_banking:RemoveMoney(job, amount, reason) then
-        return false, 'The business could not cover that amount.'
-    end
-    return true
+    if not bossMenuReady() then return false, 'no business account resource is running' end
+    ---@type KoraBossMenuLedgerExports
+    local bossMenu = exports.kora_bossmenu
+    return bossMenu:removeBusinessMoney(job, amount, reason)
 end
 
 ---@param businessId string
@@ -454,7 +382,7 @@ function Pos.intake(src, shopId)
                 if price == nil then
                     for _, stocked in pairs(shelf) do
                         if stocked.name == name then
-                            price = nonnegativePrice(stocked.price)
+                            price = finiteNumber(stocked.price)
                             if price ~= nil then break end
                         end
                     end
@@ -550,7 +478,8 @@ end, { typeFilter = { stash = true } })
 
 ---Credit and log sales after the customer has received the purchased items.
 local function settleSale(src, business, module, details)
-    local gross = nonnegativePrice(details.price) or 0
+
+    local gross = math.floor(tonumber(details.price) or 0)
     -- A closed shop sells while nobody is working, so it pays no sold-stock
     -- commission; `Config.ClosedShop` of the sale is withheld instead.
     local closed = module.closedShop == true
@@ -640,6 +569,11 @@ local function customerShopContext(src, shopId)
     return record, business
 end
 
+local function shelfPrice(item)
+    local price = math.tointeger(finiteNumber(item.price or 0) or -1)
+    if price and price >= 0 then return price end
+end
+
 local function shelfGroups(shelf)
     local groups = {}
     for key, item in pairs(shelf) do
@@ -659,7 +593,7 @@ local function shelfGroups(shelf)
 end
 
 local function customerPrice(shopId, itemName, group)
-    return Pos.priceFor(shopId, itemName) or nonnegativePrice(group.slots[1].item.price or 0)
+    return Pos.priceFor(shopId, itemName) or shelfPrice(group.slots[1].item)
 end
 
 local function customerShopCatalog(src, shopId)
@@ -783,7 +717,7 @@ Kora.callback.register('kora_jobcreator:server:openStock', function(src, shopId)
     local shelfPrices = {}
     for _, stocked in pairs(shelf) do
         if type(stocked.name) == 'string' and shelfPrices[stocked.name] == nil then
-            shelfPrices[stocked.name] = nonnegativePrice(stocked.price)
+            shelfPrices[stocked.name] = finiteNumber(stocked.price)
         end
     end
 
@@ -851,7 +785,7 @@ Kora.callback.register('kora_jobcreator:server:stockItem', function(src, shopId,
     if price == nil then
         for _, stocked in pairs(shelf) do
             if stocked.name == item.name then
-                price = nonnegativePrice(stocked.price)
+                price = finiteNumber(stocked.price)
                 if price ~= nil then break end
             end
         end
@@ -925,7 +859,7 @@ Kora.callback.register('kora_jobcreator:server:setTillPrice', function(src, shop
     local business, module, err = tillContext(src, shopId, true)
     if not business then return false, err end
 
-    price = wholeMoney(price)
+    price = math.tointeger(finiteNumber(price) or 0)
     if not price or price < 1 or price > maxSalePrice() then return false, 'That price is out of range.' end
     local allowed = false
     for _, name in ipairs(Pos.salesItems(business)) do

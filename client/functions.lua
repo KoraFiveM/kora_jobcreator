@@ -56,24 +56,6 @@ function Client.itemDetails(name)
     return definition and definition.label or name, itemImageUrl(definition and definition.image)
 end
 
-function Client.playProgress(settings, defaultLabel)
-    local progress = {
-        label = settings.progressLabel or defaultLabel,
-        duration = math.floor(settings.time),
-        canCancel = true,
-        disable = { move = true, combat = true, car = true },
-    }
-    local animation = settings.animation
-    if animation and animation.type == 'emote' then
-        progress.emote = animation.name
-    elseif animation and animation.type == 'animation' then
-        progress.anim = { dict = animation.dict, clip = animation.clip, flag = animation.flag }
-    else
-        progress.anim = settings.anim
-    end
-    return Kora.progressbar.start(progress)
-end
-
 ---@param amount any
 ---@return string
 function Client.money(amount)

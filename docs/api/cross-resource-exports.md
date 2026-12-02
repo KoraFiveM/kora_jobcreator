@@ -185,7 +185,7 @@ Lets another resource append a row to a business's activity log/webhook feed as 
 | `businessId` | string |  |
 | `category` | string | Free-form, truncated to 32 characters; `admin` is used when omitted or not a string. |
 | `message` | string |  |
-| `amount?` | number | Rounded down to a whole number when logged. |
+| `amount?` | number |  |
 
 **Returns**
 
@@ -214,7 +214,7 @@ Writes the row and, if a webhook is configured for this business's job (or `Conf
 | `getBusiness(id)` | A deep copy of one business (also includes `rev` and a `rejected` list of modules that failed validation), or `nil`. |
 | `getBusinessesByJob(job)` | Sorted array of business ids whose `job` equals the argument. |
 | `getStaffCounts()` | Table of business id to number of verified on-duty staff inside. |
-| `recordBusinessLog(businessId, category, message, amount)` | `true`, or `false` and `'unknown business'`. `category` is truncated to 32 characters (non-strings become `admin`); `amount` is optional and rounded down to a whole number. Writes the log row, the `Kora.logging` event and any webhooks. |
+| `recordBusinessLog(businessId, category, message, amount)` | `true`, or `false` and `'unknown business'`. `category` is truncated to 32 characters (non-strings become `admin`); `amount` is optional. Writes the log row, the `Kora.logging` event and any webhooks. |
 
 ```lua
 local ids = exports.kora_jobcreator:getBusinessesByJob('burgershot')

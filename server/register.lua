@@ -10,7 +10,6 @@
 
 KoraJobCreator = KoraJobCreator or {}
 
-local S = KoraJobCreator.schema
 local State = KoraJobCreator.state
 local Functions = KoraJobCreator.functions
 local Pos = KoraJobCreator.pos
@@ -21,7 +20,6 @@ KoraJobCreator.register = Register
 
 ---@type table<string, table> item name -> current business/module binding
 local useables = {}
-local nextPackage = 0
 
 ---@type table<string, table> stash id -> { businessId, module }
 local stashes = {}
@@ -52,46 +50,24 @@ handlers.POS = Pos.register
 handlers.UseableItem = function(business, module)
     -- A use handler is global to an item name, so binding the same item twice
     -- would leave the second registration shadowing the first with no warning.
-    local item = module.item
-    local binding = useables[item]
-    local registered = exports.kora_inventory:getUseable(item)
-    if (binding and binding.business) or (registered and registered.resource ~= GetCurrentResourceName()) then
+    local binding = useables[module.item]
+    if binding and binding.business then
         Kora.logging.warn('register.item_handler_exists', 'Item already has a use handler; it will not be rebound', { item = module.item, businessId = business.id })
         return
     end
-    if S.isSalesUseable(module) and not S.sellsItem(business, item) then
-        Kora.logging.warn('register.useable_not_for_sale', 'Useable item is missing from Sales Items', {
-            item = item, businessId = business.id,
-        })
+    if binding then
+        binding.business, binding.module = business, module
         return
     end
-
-    binding = binding or {}
-    if module.useType == 'package' then
-        if not binding.packageId then
-            nextPackage = nextPackage + 1
-            binding.packageId = ('kora_jobcreator.package.%d'):format(nextPackage)
-        end
-        local ok, err = exports.kora_inventory:RegisterCraftRecipe(binding.packageId, {
-            label = module.label,
-            ingredients = { { item = item, amount = 1 } },
-            outputs = module.contents,
-        })
-        if not ok then error(err or 'Could not register package contents.', 0) end
-    end
-
-    if not registered or not useables[item] then Crafting.registerUseable(business, module, binding) end
-    binding.business, binding.module = business, module
-    useables[item] = binding
+    binding = { business = business, module = module }
+    useables[module.item] = binding
+    Crafting.registerUseable(business, module, binding)
 end
 
 ---@param business table
 function Register.removeBusiness(business)
     for _, binding in pairs(useables) do
         if binding.business and binding.business.id == business.id then
-            if binding.module.useType == 'package' then
-                exports.kora_inventory:RemoveCraftRecipe(binding.packageId)
-            end
             binding.business, binding.module = nil, nil
         end
     end

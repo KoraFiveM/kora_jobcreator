@@ -260,10 +260,8 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
             return false, chargeErr or 'The customer does not have enough money.'
         end
 
-        -- The current till was resolved server-side again after buyer approval.
-        local cut = module and (total * (tonumber(module.commission) or 0) / 100)
-            or (total * Config.payment.commission)
-        local commission = math.max(math.min(math.floor(cut), total), 0)
+        local commissionRate = module and (tonumber(module.commission) or 0) / 100 or Config.payment.commission
+        local commission = math.max(math.min(math.floor(total * commissionRate), total), 0)
         local toBusiness = total - commission
         local creditCallOk, credited, creditErr = pcall(Pos.credit, business.job, toBusiness, 'item sale')
         if not creditCallOk then creditErr, credited = tostring(credited), false end
@@ -283,7 +281,7 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
         if commission > 0 then
             local commissionAmount = commission
             local callOk, paid, commissionErr = pcall(function()
-                return exports.kora_core:addMoney(src, 'bank', commissionAmount, 'kora_jobcreator-sale-commission', true)
+                return exports.kora_core:addMoney(src, 'bank', commissionAmount, 'kora_jobcreator-sale-commission')
             end)
             if not callOk then commissionErr, paid = tostring(paid), false end
             if not paid then
@@ -310,10 +308,7 @@ function Payment.request(src, target, businessId, moduleId, rawItems)
         end)
         if src ~= target then
             pcall(function()
-                local message = commission > 0
-                    and ('Sold items for $%d. Your commission: $%d.'):format(total, commission)
-                    or ('Sold items for $%d.'):format(total)
-                Kora.notify.send(src, { title = Config.notifyTitle, message = message, type = 'success' })
+                Kora.notify.send(src, { title = Config.notifyTitle, message = ('Sold items for $%d.'):format(total), type = 'success' })
             end)
         end
 

@@ -333,40 +333,34 @@ local function recipeSkillOptions()
     return options
 end
 
-local function progressFields(settings, label, time, maxTime)
-    local fields = {}
-    fields[#fields + 1] = { id = 'progressLabel', label = 'Progress label', type = 'text', maxLength = 64,
-        default = settings.progressLabel or label }
-    fields[#fields + 1] = { id = 'time', label = 'Progress duration (ms)', type = 'number', min = 0, max = maxTime,
-        wholeNumber = true, default = time }
-    fields[#fields + 1] = { id = 'animationType', label = 'Animation or emote', type = 'select', default =
-        settings.animation and settings.animation.type or 'none', options = {
-            { value = 'none', label = 'None' }, { value = 'animation', label = 'Animation' }, { value = 'emote', label = 'Emote' },
-        } }
-    fields[#fields + 1] = { id = 'dict', label = 'Animation dictionary', type = 'text', required = true, maxLength = 96,
-        visibleWhen = { fieldId = 'animationType', equals = 'animation' }, default = settings.animation and settings.animation.dict or 'mp_arresting' }
-    fields[#fields + 1] = { id = 'clip', label = 'Animation clip', type = 'text', required = true, maxLength = 96,
-        visibleWhen = { fieldId = 'animationType', equals = 'animation' }, default = settings.animation and settings.animation.clip or 'a_uncuff' }
-    fields[#fields + 1] = { id = 'flag', label = 'Animation flag', type = 'number', min = 0, max = 255, wholeNumber = true,
-        visibleWhen = { fieldId = 'animationType', equals = 'animation' }, default = settings.animation and settings.animation.flag or 47 }
-    fields[#fields + 1] = { id = 'emote', label = 'Emote string', type = 'text', required = true, maxLength = 96,
-        visibleWhen = { fieldId = 'animationType', equals = 'emote' }, default = settings.animation and settings.animation.name }
-    return fields
-end
-
 ---@param recipe table
 ---@return table[] fields
 local function recipeSettingsFields(recipe)
     recipe = recipe or {}
+    local fields = {}
     local output = recipe.give and recipe.give[1] and recipe.give[1].item
-    local time = recipe.time and recipe.time > 0 and recipe.time or 5000
-    local fields = progressFields(recipe, ('Crafting %s'):format(Client.itemLabel(output or 'item')), time, 600000)
     local skill = recipe.levelRequired and recipe.levelRequired[1] and recipe.levelRequired[1].skill
         or (recipe.xpGained and recipe.xpGained[1] and recipe.xpGained[1].skill) or 'none'
     local skills = recipeSkillOptions()
     local knownSkill = skill == 'none'
     for _, option in ipairs(skills) do if option.value == skill then knownSkill = true break end end
     if not knownSkill then skill = 'none' end
+    fields[#fields + 1] = { id = 'progressLabel', label = 'Progress label', type = 'text', maxLength = 64,
+        default = recipe.progressLabel or ('Crafting %s'):format(Client.itemLabel(output or 'item')) }
+    fields[#fields + 1] = { id = 'time', label = 'Progress time (milliseconds)', type = 'number', min = 0, max = 600000, wholeNumber = true,
+        default = recipe.time and recipe.time > 0 and recipe.time or 5000 }
+    fields[#fields + 1] = { id = 'animationType', label = 'Animation or emote', type = 'select', default =
+        recipe.animation and recipe.animation.type or 'none', options = {
+            { value = 'none', label = 'None' }, { value = 'animation', label = 'Animation' }, { value = 'emote', label = 'Emote' },
+        } }
+    fields[#fields + 1] = { id = 'dict', label = 'Animation dictionary', type = 'text', required = true, maxLength = 96,
+        visibleWhen = { fieldId = 'animationType', equals = 'animation' }, default = recipe.animation and recipe.animation.dict or 'mp_arresting' }
+    fields[#fields + 1] = { id = 'clip', label = 'Animation clip', type = 'text', required = true, maxLength = 96,
+        visibleWhen = { fieldId = 'animationType', equals = 'animation' }, default = recipe.animation and recipe.animation.clip or 'a_uncuff' }
+    fields[#fields + 1] = { id = 'flag', label = 'Animation flag', type = 'number', min = 0, max = 255, wholeNumber = true,
+        visibleWhen = { fieldId = 'animationType', equals = 'animation' }, default = recipe.animation and recipe.animation.flag or 47 }
+    fields[#fields + 1] = { id = 'emote', label = 'Emote string', type = 'text', required = true, maxLength = 96,
+        visibleWhen = { fieldId = 'animationType', equals = 'emote' }, default = recipe.animation and recipe.animation.name }
     fields[#fields + 1] = { id = 'skill', label = 'Required skill', type = 'select', default = skill, options = skills }
     for _, option in ipairs(skills) do
         if option.value ~= 'none' then
@@ -377,16 +371,6 @@ local function recipeSettingsFields(recipe)
         end
     end
     return fields
-end
-
-local function animationPayload(values)
-    if values.animationType == 'animation' then
-        local dict = S.str(values.dict, 96) or 'mp_arresting'
-        local clip = S.str(values.clip, 96) or 'a_uncuff'
-        return { type = 'animation', dict = dict, clip = clip, flag = tonumber(values.flag) or 47 }
-    elseif values.animationType == 'emote' then
-        return { type = 'emote', name = S.str(values.emote, 96) }
-    end
 end
 
 ---@param values table
@@ -413,7 +397,17 @@ local function recipePayload(values, previous)
         recipe.progressLabel = ('Crafting %s'):format(outputLabel)
     end
     if values.animationType ~= nil then
-        recipe.animation = animationPayload(values)
+        local animation
+        if values.animationType == 'animation' then
+            local dict = type(values.dict) == 'string' and values.dict:gsub('^%s+', ''):gsub('%s+$', '') or 'mp_arresting'
+            local clip = type(values.clip) == 'string' and values.clip:gsub('^%s+', ''):gsub('%s+$', '') or 'a_uncuff'
+            animation = { type = 'animation', dict = dict ~= '' and dict or 'mp_arresting',
+                clip = clip ~= '' and clip or 'a_uncuff', flag = tonumber(values.flag) or 47 }
+        elseif values.animationType == 'emote' then
+            local emote = type(values.emote) == 'string' and values.emote:gsub('^%s+', ''):gsub('%s+$', '') or ''
+            if emote ~= '' then animation = { type = 'emote', name = emote } end
+        end
+        recipe.animation = animation
         recipe.anim = nil
     end
     if values.skill ~= nil then
@@ -441,10 +435,9 @@ local function recipeItemCards(recipe, query)
     for _, option in ipairs(itemOptions(used)) do
         local value, label = option.value, option.label
         if value:lower():find(needle, 1, true) or label:lower():find(needle, 1, true) then
-            local itemLabel, itemImage = Client.itemDetails(value)
             cards[#cards + 1] = {
-                id = value, label = itemLabel, description = value,
-                image = itemImage, icon = 'package',
+                id = value, label = Client.itemLabel(value), description = value,
+                image = Client.itemImage(value), icon = 'package',
                 actions = { { id = 'recipes:add-ingredient', label = 'Add ingredient', icon = 'plus', variant = 'primary', fields = {
                     { id = 'amount', label = 'Required amount', type = 'number', required = true,
                         min = 1, max = 1000, wholeNumber = true, default = 1 },
@@ -484,130 +477,6 @@ local function recipeName(state, id)
     return id
 end
 
-local function statusFields(status)
-    local fields, summary = {}, {}
-    for _, entry in ipairs(S.useableStatuses) do
-        local amount = status and status[entry.id] or 0
-        fields[#fields + 1] = {
-            id = entry.id, label = entry.label, type = 'number', min = -100, max = 100, wholeNumber = true, default = amount,
-        }
-        if amount ~= 0 then summary[#summary + 1] = ('%s %+d'):format(entry.label, amount) end
-    end
-    return fields, table.concat(summary, ', ')
-end
-
-local function useableProgressFields(settings, item)
-    settings = settings or {}
-    local fields = progressFields(settings, ('Using %s'):format(Client.itemLabel(item)), settings.time or 2500, S.MAX_USEABLE_TIME)
-    fields[2].required = true
-    fields[2].description = 'Enter 0 for instant use.'
-    return fields
-end
-
-local function useableTab(state, business, salesItems, allItems)
-    local tab = { id = 'useable-items', label = 'Useable Items', icon = 'package-open' }
-    local draft = state.useableDraft
-    if draft and draft.businessId == business.id then
-        local excluded = { [draft.item] = true }
-        local rows = {}
-        for _, entry in ipairs(draft.contents) do
-            excluded[entry.item] = true
-            local label, image = Client.itemDetails(entry.item)
-            rows[#rows + 1] = {
-                id = entry.item, label = label, image = image,
-                description = ('Quantity %d'):format(entry.amount),
-                actions = {
-                    { id = 'useables:amount', label = 'Quantity', icon = 'pencil', fields = {
-                        { id = 'amount', label = 'Quantity', type = 'number', min = 1, max = 1000, wholeNumber = true,
-                            required = true, default = entry.amount },
-                    } },
-                    { id = 'useables:remove-content', label = 'Remove', icon = 'trash-2', variant = 'outline' },
-                },
-            }
-        end
-        local available = {}
-        for _, option in ipairs(allItems) do
-            if not excluded[option.value] then available[#available + 1] = option end
-        end
-        local actions = {
-            { id = 'useables:package-save', label = 'Save package', variant = 'primary', icon = 'save',
-                disabled = #rows == 0, fields = useableProgressFields(draft.progress, draft.item) },
-            { id = 'useables:back', label = 'Back', icon = 'arrow-left', variant = 'outline' },
-        }
-        if #available > 0 and #rows < S.MAX_RECIPE_ENTRIES then
-            table.insert(actions, 1, { id = 'useables:add-content', label = 'Add item', icon = 'plus', fields = {
-                { id = 'item', label = 'Item', type = 'select', required = true, searchable = true, options = available },
-                { id = 'amount', label = 'Quantity', type = 'number', min = 1, max = 1000, wholeNumber = true,
-                    required = true, default = 1 },
-            } })
-        end
-        tab.content = {
-            title = Client.itemLabel(draft.item), description = 'Using one package gives every item listed below.',
-            actions = actions,
-            blocks = { { type = 'list', id = 'useable-contents', items = rows, empty = 'Add the items this package contains.' } },
-        }
-        return tab
-    end
-
-    local configured, ownedElsewhere = {}, {}
-    for _, module in ipairs(business.modules) do
-        if module.moduleType == 'UseableItem' then configured[module.item] = module end
-    end
-    for id, other in pairs(Client.definitions) do
-        if id ~= business.id then
-            for _, module in ipairs(other.modules) do
-                if module.moduleType == 'UseableItem' then ownedElsewhere[module.item] = other.label end
-            end
-        end
-    end
-
-    local items = {}
-    for _, name in ipairs(salesItems) do
-        local module, owner = configured[name], ownedElsewhere[name]
-        local fields, changes = statusFields(module and module.status)
-        local description = 'Choose what happens when this item is used.'
-        local actions = {}
-        if owner then
-            description = ('Already configured in %s.'):format(owner)
-        else
-            if module then
-                if module.useType == 'status' then
-                    description = changes
-                elseif module.useType == 'package' then
-                    description = entrySummary(module.contents)
-                else
-                    description = 'Uses a saved recipe or reward pool.'
-                end
-            end
-            for _, field in ipairs(useableProgressFields(module, name)) do fields[#fields + 1] = field end
-            actions = {
-                { id = 'useables:status', label = module and module.useType == 'package' and 'Switch to status changes'
-                    or 'Set status changes', icon = 'heart-pulse', variant = 'outline', fields = fields },
-                { id = 'useables:package', label = module and module.useType == 'status' and 'Switch to package contents'
-                    or 'Edit package contents', icon = 'package-open', variant = 'outline' },
-            }
-        end
-        if module then
-            actions[#actions + 1] = { id = 'useables:delete', label = 'Remove behavior', icon = 'trash-2',
-                variant = 'destructive', confirm = 'Remove this item’s useable behavior?' }
-        end
-        local label, image = Client.itemDetails(name)
-        items[#items + 1] = {
-            id = name, label = label, image = image, description = description,
-            actions = actions,
-        }
-    end
-    tab.content = {
-        title = 'Useable Items',
-        description = 'Choose one behavior per Sales Item. Switching behavior replaces the previous settings for its effects or contents.',
-        blocks = { {
-            type = 'list', id = 'useable-sales-items', layout = 'list', searchable = true, pageSize = 16,
-            searchPlaceholder = 'Search sales items', items = items, empty = 'Add items to Sales Items first.',
-        } },
-    }
-    return tab
-end
-
 ---@param state table
 ---@param business table
 ---@return table[] tabs
@@ -637,9 +506,8 @@ local function workspaceTabs(state, business)
     -- Sales Items ---------------------------------------------------------
     local salesCards = {}
     for _, name in ipairs(salesItems) do
-        local label, image = Client.itemDetails(name)
         salesCards[#salesCards + 1] = {
-            id = name, label = label, description = name, image = image, icon = 'package',
+            id = name, label = Client.itemLabel(name), description = name, image = Client.itemImage(name), icon = 'package',
             actions = { { id = 'sales:remove', label = 'Remove', icon = 'trash-2', variant = 'outline' } },
         }
     end
@@ -650,10 +518,9 @@ local function workspaceTabs(state, business)
     for _, store in ipairs(sales and sales.stores or {}) do
         local children = {}
         for _, entry in ipairs(store.items) do
-            local label, image = Client.itemDetails(entry.item)
             children[#children + 1] = {
-                id = ('%s|%s'):format(store.id, entry.item), label = label,
-                description = ('$%d each'):format(entry.price), image = image, icon = 'package',
+                id = ('%s|%s'):format(store.id, entry.item), label = Client.itemLabel(entry.item),
+                description = ('$%d each'):format(entry.price), image = Client.itemImage(entry.item), icon = 'package',
                 actions = {
                     { id = 'stores:price-item', label = 'Price', icon = 'dollar-sign', variant = 'outline', fields = {
                         { id = 'price', label = 'Price per item', type = 'number', required = true, min = 0,
@@ -874,14 +741,11 @@ local function workspaceTabs(state, business)
     }
     if selectedRecipe then
         local output = selectedRecipe.give and selectedRecipe.give[1]
-        local outputLabel, outputImage
-        if output then outputLabel, outputImage = Client.itemDetails(output.item) end
         local ingredients = {}
         for _, entry in ipairs(selectedRecipe.ingredients or {}) do
-            local label, image = Client.itemDetails(entry.item)
             ingredients[#ingredients + 1] = {
-                id = entry.item, label = label, description = entry.item,
-                image = image, icon = 'package',
+                id = entry.item, label = Client.itemLabel(entry.item), description = entry.item,
+                image = Client.itemImage(entry.item), icon = 'package',
                 metadata = { { label = 'Required amount', value = ('%dx'):format(entry.amount or 1) } },
                 actions = {
                     { id = 'recipes:update-ingredient', label = 'Change amount', icon = 'pencil', variant = 'outline', fields = {
@@ -895,8 +759,8 @@ local function workspaceTabs(state, business)
         local results = recipeItemCards(selectedRecipe, state.recipeQuery)
         local blocks = {
                 { type = 'list', id = 'recipe-output', title = 'Produces', layout = 'cards', cardStyle = 'compact', items = output and { {
-                    id = output.item, label = outputLabel, description = output.item,
-                    image = outputImage, metadata = { { label = 'Amount made', value = ('%dx'):format(output.amount or 1) } },
+                    id = output.item, label = Client.itemLabel(output.item), description = output.item,
+                    image = Client.itemImage(output.item), metadata = { { label = 'Amount made', value = ('%dx'):format(output.amount or 1) } },
                 } } or {}, empty = 'No produced item is configured.' },
                 { type = 'form', id = 'recipe-output-amount', title = 'Output amount', fields = {
                     { id = 'amount', label = 'Items produced', type = 'number', required = true, min = 1, max = 1000,
@@ -1033,7 +897,6 @@ local function workspaceTabs(state, business)
                 } },
             },
         },
-        useableTab(state, business, salesItems, allItems),
         {
             id = 'stores', label = 'Stores', badge = #storeCards, content = {
                 title = 'Employee stores',
@@ -1135,76 +998,6 @@ local function placeAnchorAndResume(state, business, tabId, model, zoneType, app
     end)
 end
 
-local function saveUseable(state, business, item, behavior, message, values)
-    if behavior then
-        behavior.time = values.time
-        behavior.progressLabel = values.progressLabel
-        behavior.animation = animationPayload(values)
-    end
-    local ok, err = Kora.callback.trigger('kora_jobcreator:server:saveUseable', business.id, item, behavior)
-    if ok then
-        awaitBusiness(business.id, business.rev)
-        state.useableDraft = nil
-    end
-    return workspaceResult(state, ok, err, message)
-end
-
-local function useableAction(state, business, action, item, values)
-    if action == 'useables:status' then
-        return saveUseable(state, business, item, { useType = 'status', status = values }, 'Status changes saved.', values)
-    elseif action == 'useables:delete' then
-        return saveUseable(state, business, item, false, 'Useable behavior removed.')
-    end
-
-    local draft = state.useableDraft
-    if action == 'useables:back' then
-        state.useableDraft = nil
-    elseif action == 'useables:package' then
-        if not S.sellsItem(business, item) then return workspaceResult(state, false, 'Choose a Sales Item.') end
-        local contents, progress = {}, nil
-        for _, module in ipairs(business.modules) do
-            if module.moduleType == 'UseableItem' and module.item == item then
-                progress = module
-                for _, entry in ipairs(module.contents or {}) do
-                    contents[#contents + 1] = { item = entry.item, amount = entry.amount }
-                end
-                break
-            end
-        end
-        state.useableDraft = { businessId = business.id, item = item, contents = contents, progress = progress }
-    else
-        if not draft or draft.businessId ~= business.id then
-            return workspaceResult(state, false, 'Open an item’s package editor first.')
-        end
-        if action == 'useables:package-save' then
-            return saveUseable(state, business, draft.item, { useType = 'package', contents = draft.contents },
-                'Package saved.', values)
-        end
-        local position
-        for index, entry in ipairs(draft.contents) do
-            if entry.item == (values.item or item) then position = index; break end
-        end
-        if action == 'useables:remove-content' then
-            if position then table.remove(draft.contents, position) end
-        else
-            local amount = math.tointeger(tonumber(values.amount) or 0)
-            if not amount or amount < 1 or amount > 1000 then
-                return workspaceResult(state, false, 'Enter a whole quantity from 1 to 1000.')
-            end
-            if action == 'useables:amount' and position then
-                draft.contents[position].amount = amount
-            elseif action == 'useables:add-content' then
-                local name = S.itemName(values.item)
-                if not name or name == draft.item or position or #draft.contents >= S.MAX_RECIPE_ENTRIES then
-                    return workspaceResult(state, false, 'Choose another item to add to this package.')
-                end
-                draft.contents[#draft.contents + 1] = { item = name, amount = amount }
-            end
-        end
-    end
-    return { update = appUpdate(state), navigate = { viewId = 'useable-items', replace = true } }
-end
-
 ---@param state table
 ---@param business table
 ---@param actionId string
@@ -1279,10 +1072,6 @@ local function workspaceAction(state, business, actionId, itemId, values)
             return module
         end)
         return workspaceResult(state, ok, err, 'Removed from sales items.'), true
-    end
-
-    if actionId:sub(1, 9) == 'useables:' then
-        return useableAction(state, current(), actionId, itemId, values), true
     end
 
     -- Stores
@@ -1731,8 +1520,7 @@ local function appDefinition(state)
             for _, page in ipairs(workspaceTabs(state, business)) do navigation[#navigation + 1] = page end
             for index, module in ipairs(business.modules) do
                 if module.moduleType ~= 'Zone' and module.moduleType ~= 'Crafting' and module.moduleType ~= 'Blip'
-                    and module.moduleType ~= 'POS' and module.moduleType ~= 'Stash' and module.moduleType ~= 'SalesItems'
-                    and not S.isSalesUseable(module) then
+                    and module.moduleType ~= 'POS' and module.moduleType ~= 'Stash' and module.moduleType ~= 'SalesItems' then
                     navigation[#navigation + 1] = {
                     id = ('module-%d'):format(index), label = module.label or module.moduleType,
                     description = module.moduleType, icon = module.moduleType == 'Blip' and 'map-pin' or 'blocks',
@@ -1838,7 +1626,6 @@ local function actionHandler(state)
                 return { notice = { tone = 'destructive', message = 'That business is no longer available.' } }
             end
             state.businessId, state.moduleIndex, state.recipeId, state.recipeQuery = business.id, nil, nil, nil
-            state.useableDraft = nil
             loadBusinessSummary(state)
             return { update = appUpdate(state), navigate = { viewId = 'overview' } }
         end

@@ -228,10 +228,6 @@ local ok, posOrErr = Kora.callback.trigger('kora_jobcreator:server:saveModule', 
 ok = true, posOrErr = 7 (appended as the 7th module). Logged as `admin`; the world rebuilds on the next sync. Rate-limited to 20 per 30s.
 ```
 
-### `Kora.callback.trigger('kora_jobcreator:server:saveUseable', businessId, item, behavior)`
-
-Admin only. For an item in the business's Sales Items, saves the `status` or `package` behavior described in [UseableItem](../modules.md#useableitem). Pass `false` to remove the business's behavior. If another business already claims the item or another resource has registered a handler for it, the save fails. Returns `true` on success or `false, error`. Rate limited to 20 calls per 30 seconds.
-
 ### `Kora.callback.trigger('kora_jobcreator:server:removeModule', businessId, index)`
 
 Removes one module from a business. Admin-only.
@@ -292,7 +288,7 @@ Rate-limited to 10 per 10s.
 
 ### `Kora.callback.trigger('kora_jobcreator:server:balance', businessId)`
 
-The business's job account balance from `kora_banking`. Open to admins and bosses of that business.
+The business's account balance via `exports.kora_bossmenu:getBusinessBalance(job)`. Open to admins and bosses of that business.
 
 **Parameters**
 
@@ -303,8 +299,8 @@ The business's job account balance from `kora_banking`. Open to admins and bosse
 
 **Returns**
 
-- **balance** — the balance rounded down to whole dollars on success.
-- **err** — authorisation error, or `'Business banking is unavailable.'` when kora_banking is not started.
+- **balance** — a number on success.
+- **err** — authorisation error, or `'No business account resource is running.'` when kora_bossmenu is not started.
 
 **Example**
 

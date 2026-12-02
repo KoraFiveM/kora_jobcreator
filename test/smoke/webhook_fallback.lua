@@ -118,7 +118,7 @@ run('actor amount fields and bounded message', M, J, D, { M, J, D }, {
 eq(sqlRecords[1].params[4], 'SYNTH001', 'SQL actor citizenid preserved')
 eq(sqlRecords[1].params[5], 123, 'SQL amount floor preserved')
 eq(logRecords[1].src, 1, 'kora_lib event actor source preserved')
-eq(logRecords[1].values.amount, 123, 'kora_lib event amount matches the whole-dollar SQL amount')
+eq(logRecords[1].values.amount, 123.8, 'kora_lib event amount contract preserved')
 eq(embeds[1].color, 0x9b59b6, 'actual payment embed color preserved')
 eq(#embeds[1].fields, 3, 'existing business/player/extra field ordering preserved')
 eq(embeds[1].fields[1].name, 'Business', 'business field remains first')

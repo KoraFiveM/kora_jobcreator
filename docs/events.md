@@ -13,7 +13,6 @@ Callbacks use `Kora.callback`. Every server callback has a rate limit, shown as 
 | --- | --- | --- |
 | `kora_jobcreator:client:sync` | server to client | Full replacement list of business definitions. Sent on boot and to a player on `QBCore:Server:PlayerLoaded`. |
 | `kora_jobcreator:client:business` | server to client | One changed business definition, or its id with no definition when deleted. Other businesses stay live. |
-| `kora_jobcreator:client:useableVitals` | server to client | Applies saved health and armor changes to the player after the server consumes a status item. |
 | `kora_jobcreator:client:staff` | server to client | Table of business id to staff count. |
 | `kora_jobcreator:server:leaveAll` | client to server | Sent when a client stops this resource; clears that player's presence. |
 
@@ -48,14 +47,13 @@ The resource also registers a `swapItems` hook for legacy intake stash compatibi
 | `kora_jobcreator:server:deleteBusiness` | businessId | 5 per 30000 | Admin: delete and mark as deleted. |
 | `kora_jobcreator:server:module` | businessId, index | 10 per 10000 | Admin: one module for editing. |
 | `kora_jobcreator:server:saveModule` | businessId, index or nil, payload | 20 per 30000 | Admin: add or replace a module. |
-| `kora_jobcreator:server:saveUseable` | businessId, item, behavior | 20 per 30000 | Admin: set status changes or package contents, or remove behavior with `false`. |
 | `kora_jobcreator:server:removeModule` | businessId, index | 20 per 30000 | Admin: remove a module. |
 | `kora_jobcreator:server:recipes` | businessId | 10 per 10000 | Admin: list recipes saved for that business. |
 | `kora_jobcreator:server:saveRecipe` | businessId, id, recipe | 20 per 30000 | Admin: create or update a business recipe. |
 | `kora_jobcreator:server:deleteRecipe` | businessId, id | 10 per 30000 | Admin: delete a recipe unused by that business. |
 | `kora_jobcreator:server:benchRecipes` | businessId, moduleIndex, categoryId | 20 per 10000 | Return recipes assigned to that category for an authorized player. |
 | `kora_jobcreator:server:logs` | businessId, limit | 10 per 10000 | Admin or boss: recent log rows (1 to 100, default 25). |
-| `kora_jobcreator:server:balance` | businessId | 10 per 10000 | Admin or boss: balance from `kora_banking`. |
+| `kora_jobcreator:server:balance` | businessId | 10 per 10000 | Admin or boss: balance from `kora_bossmenu`. |
 | `kora_jobcreator:server:enter`, `kora_jobcreator:server:leave` | businessId | 20 per 10000 | Staff presence. |
 | `kora_jobcreator:server:setDuty` | businessId, onDuty | 10 per 10000 | Automatic duty. |
 | `kora_jobcreator:server:openStash` | stashId | 10 per 10000 | Open a stash. |
@@ -78,5 +76,4 @@ Asked by the server during a flow.
 
 | Callback | Purpose |
 | --- | --- |
-| `kora_jobcreator:client:useableProgress` | Runs the saved progress bar for a useable item and returns whether it completed. |
 | `kora_jobcreator:client:approveSale` | Itemized Appshell invoice; buyer chooses cash, card, or decline. |

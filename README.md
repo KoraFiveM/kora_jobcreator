@@ -35,8 +35,8 @@ box and polygon targets built by this resource.
 ensure kora_jobcreator
 ```
 
-The tables are created automatically at startup. `kora_banking` (business account),
-`kora_bossmenu` (boss menu), and `kora_dispatch` (panic button) are optional — the resource starts and runs
+The tables are created automatically at startup. `kora_bossmenu` (business bank account)
+and `kora_dispatch` (panic button) are optional — the resource starts and runs
 without either, and says so when you try to use a feature that needs one.
 
 A demo **Burger Shot** is seeded on first boot so there is something to look at,
