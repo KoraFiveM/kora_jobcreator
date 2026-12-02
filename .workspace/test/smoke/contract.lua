@@ -78,9 +78,7 @@ for _, name in ipairs({ 'getBusinesses', 'openBusinessMenu' }) do
     H.ok(client:find(("exports('%s'"):format(name), 1, true), ('client export %s'):format(name))
 end
 
--- kora_bossmenu is optional at runtime, but every method invoked through its
--- dynamic export proxy must still exist in the corresponding realm. Read the
--- sibling source so a provider rename fails this consumer's suite immediately.
+-- Keep the boss UI separate from the banking exports used for payouts.
 local bossMenuClient = read('../kora_bossmenu/client/main.lua')
 local bossMenuServer = read('../kora_bossmenu/server/main.lua')
 for _, name in ipairs({ 'openBossMenu' }) do
@@ -101,15 +99,13 @@ end
 H.ok(server:find('---@type KoraBossMenuLedgerExports', 1, true), 'ledger proxy has a LuaLS contract')
 H.ok(server:find('---@type KoraBossMenuBalanceExports', 1, true), 'balance proxy has a LuaLS contract')
 
---
--- Every optional dependency must be probed before use: this resource has to
--- start on a server that runs neither a boss menu nor a dispatch system.
-for _, resource in ipairs({ 'kora_bossmenu', 'kora_dispatch' }) do
+for _, resource in ipairs({ 'kora_banking', 'kora_dispatch' }) do
     H.nope(manifest:find(("dependency '%s'"):format(resource), 1, true), resource .. ' is optional')
     H.ok(server:find(("GetResourceState('%s')"):format(resource), 1, true),
         ('%s is probed before it is called'):format(resource))
 end
 
+--
 -- Shop stock lives in kora_inventory, not in a second table here: two records of
 -- the same shelf is exactly the bug this design exists to avoid.
 H.ok(server:find('GetShopItems', 1, true) and server:find('SetShopItems', 1, true),

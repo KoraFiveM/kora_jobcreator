@@ -11,7 +11,7 @@ Current version: see `version` in `fxmanifest.lua`.
 
 ## Features
 
-- **Business console** - `/jobcreator` opens the management app with business pages in the Appshell sidebar, including polygon-only multi-location Zones and dedicated Blips, Tills, Closed Shop, Stashes, Stores, Recipes and flat Crafters pages. Admins see every business and can create, rename, reassign and delete them and edit modules; a boss sees only their own business (overview and activity). See [Commands](./commands.md).
+- **Business console** - `/jobcreator` opens the management app with business pages in the Appshell sidebar, including polygon-only multi-location Zones and dedicated Blips, Tills, Closed Shop, Stashes, Useable Items, Stores, Recipes and flat Crafters pages. Admins see every business and can create, rename, reassign and delete them and edit modules; a boss sees only their own business (overview and activity). See [Commands](./commands.md).
 - **Nine module types** - Zone, Blip, StaticEntity, BossMenu, POS, Stash, Crafting, UseableItem and SalesItems. See [Modules](./modules.md).
 - **Tills and closed shops** - staffed tills take itemized payments; a closed shop is a prop-backed customer shelf employees restock, with **Open Shop** gated by `Config.MaxEmployeesForClosedShop` and **Stock Shop** for employees; `Config.ClosedShop` is the fractional amount withheld from sale revenue. Shelf stock itself is owned by `kora_inventory`.
 - **Employee stores** - Appshell ingredient pickup lists with configurable prices and unlimited supply; no inventory shop or stock count is involved.

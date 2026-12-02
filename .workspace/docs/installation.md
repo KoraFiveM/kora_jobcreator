@@ -72,7 +72,7 @@ Kora Job Creator is the in-game job and business builder for the Kora stack: zon
    }
    ```
 
-4. **Optional: boss-menu integration** — Till sales, card-payment proceeds and sold-stock commission all route through `exports.kora_bossmenu:addBusinessMoney` / `removeBusinessMoney` / `getBusinessBalance`. Without `kora_bossmenu` running, crediting a sale fails with `no business account resource is running` (logged, not thrown) and the boss console's Balance stat shows "Unavailable".
+4. **Optional integrations.** `kora_banking` handles business balances, sales and purchases paid from the business account. `kora_bossmenu` provides the boss menu.
 
 5. **Optional: panic buttons and skills** — A till's panic button needs `kora_dispatch` running (`exports.kora_dispatch:createCall`); without it the panic callback returns `false, 'No dispatch service is available.'`. Skill-gated recipes need `Config.skills.enabled = true` and a resource that implements `exports.kora_core:getMetaData/setMetaData` skill records (the default `config.lua` hooks already call that).
 
@@ -103,9 +103,10 @@ Used if present, not declared in the manifest:
 
 | Resource | Used for |
 | --- | --- |
-| `kora_bossmenu` | Business account (`addBusinessMoney`, `removeBusinessMoney`, `getBusinessBalance`) and the boss menu module (`openBossMenu`) |
+| `kora_banking` | Job bank account, sale proceeds, and purchases paid by the business |
+| `kora_bossmenu` | Boss menu (`openBossMenu`) |
 | `kora_dispatch` | Panic button (`createCall`) |
 
-Both are checked with `GetResourceState(...) == 'started'` when needed. Without `kora_bossmenu`, closed-shop sales and employee item sales cannot credit a business account and the balance shows as unavailable. Without `kora_dispatch` the panic button replies that no dispatch service is available.
+Each integration is checked with `GetResourceState(...) == 'started'` when needed. Business banking must be running for business credits and debits. Without `kora_dispatch` the panic button replies that no dispatch service is available.
 
 Tables are listed in [Database](./database.md); the first-boot seed is described in [Libraries and seeds](./libraries.md#seeds).

@@ -6,7 +6,7 @@ sidebar_position: 6
 
 # Crafting
 
-Crafting benches (world modules a staff member or the public interacts with) and useable items (consumed from the inventory, no world presence) both run through one shared transaction, `Crafting.craft`, built on recipes saved privately for each business.
+Crafting benches and legacy recipe useables use `Crafting.craft` with private business recipes. The Useable Items page also supports status changes and packages used directly from the player's inventory, with configurable progress bars.
 
 Namespace: `Kora.callback (server)` · Source: `server/crafting.lua`
 
@@ -25,7 +25,9 @@ Server-side order in `kora_jobcreator:server:craft` (`server/crafting.lua`):
 
 **Crafting.craft** (shared by the bench callback and `UseableItem` recipe-type useables) checks `levelRequired` (only when `Config.skills.enabled`), rejects a recipe that produces nothing, checks ingredients and room for every output, double-checks combined capacity with `exports.kora_inventory:CanCraftItems`, then removes ingredients one at a time and adds every output one at a time. If an ingredient removal fails partway, the ingredients already removed are refunded; if granting an output fails, every removed ingredient is refunded. On success `xpGained` is awarded (when skills are enabled) and the craft is logged as `craft`.
 
-A **`UseableItem`** module either runs a `recipe` (same `Crafting.craft` path, resolved against that business's recipes first) or rolls a `rewards` pool with `Kora.rewards.generate({ mode = 'weighted', rolls })`. The item is consumed up front and refunded if the outcome fails for any reason.
+A legacy **`UseableItem`** module either runs a `recipe` (same `Crafting.craft` path, resolved against that business's recipes first) or rolls a `rewards` pool with `Kora.rewards.generate({ mode = 'weighted', rolls })`. The item is consumed up front and refunded if the outcome fails for any reason.
+
+For **status** useables, the server consumes one item, adjusts hunger, thirst and stress through kora_core, and tells the player's client to apply any health or armor changes. For **packages**, kora_inventory commits the input removal and every output together after checking capacity. Both behaviors are configured from the same business's Sales Items. When a duration is set, the server requests a cancellable progress bar from that player and rechecks elapsed time, the item and its saved definition before applying either behavior.
 
 ## Terms used on this page
 

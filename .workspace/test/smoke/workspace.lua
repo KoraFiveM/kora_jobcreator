@@ -52,6 +52,10 @@ env.Kora = {
     },
     sql = {
         execute = function(sql, params) sqlWrites[#sqlWrites + 1] = { sql = sql, params = params }; return true end,
+        transaction = function(statements)
+            for _, entry in ipairs(statements) do sqlWrites[#sqlWrites + 1] = entry end
+            return true
+        end,
         executeAsync = noop, query = function() return {} end,
     },
     distance = { player = function(src, point, distance)

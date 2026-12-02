@@ -278,18 +278,67 @@ function State.broadcastBusiness(id)
     TriggerClientEvent('kora_jobcreator:client:business', -1, id, State.snapshotBusiness(id))
 end
 
----Validates, writes and publishes one business. The single write path.
----@param raw table
----@return table|nil business, string|nil err
-function State.persist(raw)
-    local business, err = S.normaliseBusiness(raw)
-    if not business then return nil, err end
+-- Keep proposed item claims visible while the SQL write is in flight.
+local writing = {}
 
-    local _, writeErr = Kora.sql.execute([[INSERT INTO `kora_jobcreator` (`id`,`label`,`job`,`modules`) VALUES (?,?,?,?)
-        ON DUPLICATE KEY UPDATE `label` = VALUES(`label`), `job` = VALUES(`job`), `modules` = VALUES(`modules`)]], {
-        business.id, business.label, business.job, json.encode(business.modules),
-    })
+local function validateUseables(business)
+    local used = {}
+    for _, module in ipairs(business.modules) do
+        if module.moduleType == 'UseableItem' then
+            local item = module.item
+            if used[item] then return false, ('%s already has a useable definition in this business.'):format(item) end
+            used[item] = true
+
+            local existing = exports.kora_inventory:getUseable(item)
+            if existing and existing.resource ~= GetCurrentResourceName() then
+                return false, ('%s already has a use handler from %s.'):format(item, existing.resource)
+            end
+
+            if S.isSalesUseable(module) then
+                if not S.sellsItem(business, item) then
+                    return false, ('Remove the useable behavior for %s before taking it off Sales Items.'):format(item)
+                end
+                if not Kora.shared.get('items', item) then return false, ('Unknown item: %s.'):format(item) end
+                for _, content in ipairs(module.contents or {}) do
+                    if not Kora.shared.get('items', content.item) then
+                        return false, ('Unknown package item: %s.'):format(content.item)
+                    end
+                end
+            end
+        end
+    end
+    if not next(used) then return true end
+
+    for _, definitions in ipairs({ State.businesses, writing }) do
+        for id, other in pairs(definitions) do
+            if id ~= business.id then
+                for _, module in ipairs(other.modules) do
+                    if module.moduleType == 'UseableItem' and used[module.item] then
+                        return false, ('%s already has a useable definition in %s.'):format(module.item, other.label)
+                    end
+                end
+            end
+        end
+    end
+    return true
+end
+
+local function writeBusiness(business)
+    local sql = [[INSERT INTO `kora_jobcreator` (`id`,`label`,`job`,`modules`) VALUES (?,?,?,?)
+        ON DUPLICATE KEY UPDATE `label` = VALUES(`label`), `job` = VALUES(`job`), `modules` = VALUES(`modules`)]]
+    local params = { business.id, business.label, business.job, json.encode(business.modules) }
+    local pos = KoraJobCreator.pos
+    local defaultPrices, items = pos.newSalePriceStatement(business, State.get(business.id))
+    local writeErr
+    if defaultPrices then
+        local saved, err = Kora.sql.transaction({ { sql = sql, params = params }, defaultPrices })
+        if not saved then writeErr = err or true end
+    else
+        local result, err = Kora.sql.execute(sql, params)
+        if result == nil or result == false then writeErr = err or true end
+    end
     if writeErr then return nil, 'Could not save the business.' end
+    if defaultPrices then pos.cacheDefaultSalePrices(business.id, items) end
 
     State.businesses[stamp(business).id] = business
     KoraJobCreator.register.business(business)
@@ -297,11 +346,30 @@ function State.persist(raw)
     return business
 end
 
----@param id string
----@return boolean ok, string|nil err
-function State.remove(id)
-    local business = State.get(id)
-    if not business then return false, 'Unknown business.' end
+local function withBusinessWrite(business, write)
+    local id = business.id
+    if writing[id] then return nil, 'This business is already being updated. Try again.' end
+    writing[id] = business
+    local ok, result, err = pcall(write, business)
+    writing[id] = nil
+    if not ok then error(result, 0) end
+    return result, err
+end
+
+---Validates, writes and publishes one business. The single write path.
+---@param raw table
+---@return table|nil business, string|nil err
+function State.persist(raw)
+    local business, err = S.normaliseBusiness(raw)
+    if not business then return nil, err end
+
+    local allowed, useErr = validateUseables(business)
+    if not allowed then return nil, useErr end
+    return withBusinessWrite(business, writeBusiness)
+end
+
+local function deleteBusiness(business)
+    local id = business.id
     local removed = Kora.sql.transaction({
         { sql = 'DELETE FROM `kora_jobcreator` WHERE `id` = ?', params = { id } },
         { sql = 'INSERT IGNORE INTO `kora_jobcreator_deleted` (`id`) VALUES (?)', params = { id } },
@@ -311,6 +379,15 @@ function State.remove(id)
     State.businesses[id] = nil
     State.broadcastBusiness(id)
     return true
+end
+
+---@param id string
+---@return boolean ok, string|nil err
+function State.remove(id)
+    local business = State.get(id)
+    if not business then return false, 'Unknown business.' end
+    local removed, err = withBusinessWrite(business, deleteBusiness)
+    return removed == true, err
 end
 
 ---Loads every row, seeds any configured business that does not exist yet, and

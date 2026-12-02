@@ -63,7 +63,7 @@ Rate-limited to 10 per 10s.
 
 ### `Kora.callback.trigger('kora_jobcreator:server:purchaseShopItem', shopId, item, amount, account, price)`
 
-The server rechecks shop access, employee count, customer distance and available stock. The catalog shows one entry per item with the combined quantity across its stacks. The server checks the displayed price against the current price and reserves the quantity across shelf slots.
+The server rechecks shop access, employee count, customer distance and available stock. The catalog shows one entry per item with the combined quantity across its stacks. The server rounds down legacy shelf prices to whole dollars per item, checks the displayed price against the current price, and reserves the quantity across shelf slots.
 
 Checkout reserves stock through the existing kora_inventory shelf API. It uses the same kora_core transaction as a player-funded employee Store pickup to charge the selected account and deliver the items. If the transaction fails, the server restores the reserved stock. The business is credited after successful delivery.
 
@@ -104,11 +104,11 @@ Transfers an item from the authorized employee's inventory to the closed-shop sh
 
 ### `Kora.callback.trigger('kora_jobcreator:server:tillPrices', shopId)`
 
-Returns the business's Sales Items to a boss of that job who is near the staffed till. The result is `{ label, max, items: [{ name, label, price? }] }`, or nil and an access error. Items without stock or a saved price are included. Rate limited to 10 calls per 10 seconds.
+Returns the business's Sales Items to a boss of that job who is near the staffed till. The result is `{ label, max, items: [{ name, label, price }] }`, or nil and an access error. Items without stock are included. New Sales Items get a saved $1 price unless one already exists. Rate limited to 10 calls per 10 seconds.
 
 ### `Kora.callback.trigger('kora_jobcreator:server:setTillPrice', shopId, item, price)`
 
-Saves a whole dollar price for a Sales Item. The same boss and proximity checks apply. The price must be at least 1 and no greater than the lower of `Config.pos.maxPrice` and `Config.payment.maxAmount`. The saved price overrides defaults for customer charges, closed shop checkout, and future restocks at that business. Returns true or false and a reason. Rate limited to 20 calls per 10 seconds.
+Rounds the price down to whole dollars before saving it for a Sales Item. The same boss and proximity checks apply. The resulting price must be at least 1 and no greater than the lower of `Config.pos.maxPrice` and `Config.payment.maxAmount`. The saved price overrides defaults for customer charges, closed shop checkout, and future restocks at that business. Returns true or false and a reason. Rate limited to 20 calls per 10 seconds.
 
 ```lua
 Kora.callback.trigger('kora_jobcreator:server:setTillPrice', 'burgershot_till', 'burger', 15)
@@ -173,7 +173,7 @@ Rate-limited to 10 per 10s.
 
 ## Limits and related APIs
 
-A till id shared by two different businesses keeps whichever business registered it first and logs a console warning; conflicting commission/tax on a shared id is also only a console warning, not a hard error. Panic requires `kora_dispatch`; commission requires `kora_bossmenu`.
+A till id shared by two different businesses keeps whichever business registered it first and logs a console warning; conflicting commission/tax on a shared id is also only a console warning, not a hard error. Panic requires `kora_dispatch`. The business share of a sale is credited through `kora_banking`.
 
 ## Related guides
 

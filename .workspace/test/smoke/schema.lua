@@ -199,11 +199,12 @@ refuses('a malformed category location is refused', { moduleType = 'Crafting', c
 
 -- Sales items and employee stores.
 local sales = S.normaliseModule({ moduleType = 'SalesItems', items = { 'Burger', 'fries', 'burger' }, stores = {
-    { label = 'Produce', items = { { item = 'Lettuce', price = 3 } }, locations = { { x = 0, y = 0, z = 0 } } },
+    { label = 'Produce', items = { { item = 'Lettuce', price = 3.99 } }, locations = { { x = 0, y = 0, z = 0 } } },
 } })
 H.ok(sales, 'a sales items module validates')
 H.equal(#sales.items, 2, 'sales items are lower-cased and de-duplicated')
 H.equal(sales.stores[1].items[1].item, 'lettuce', 'store item names are lower-cased')
+H.equal(sales.stores[1].items[1].price, 3, 'employee store prices are rounded down per item')
 H.equal(sales.stores[1].payFrom, 'player', 'a store is paid for by the employee by default')
 refuses('a store price must be in range', { moduleType = 'SalesItems', stores = { { label = 'A', items = { { item = 'x', price = -1 } } } } })
 refuses('a store pays from the player or the business', { moduleType = 'SalesItems', stores = { { label = 'A', payFrom = 'bank' } } })
