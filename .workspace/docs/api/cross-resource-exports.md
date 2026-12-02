@@ -26,7 +26,7 @@ The client's locally replicated definitions — exactly what this client has syn
 
 **Returns**
 
-- **table&lt;string, table>** — businessId -> definition as replicated (webhook URLs omitted).
+- **table&lt;string, table>** — detached businessId -> definition snapshot (webhook URLs omitted).
 
 **Example**
 
@@ -76,7 +76,7 @@ Namespace: `exports.kora_jobcreator` · Source: `server/admin.lua`
 
 #### `exports.kora_jobcreator:getBusinesses()`
 
-Every business definition, including module webhooks (`State.snapshot(true)`). Server-trusted callers only — this is the PRIVATE snapshot.
+Every public business definition as a detached copy. Module webhooks and other server-only credentials are omitted.
 
 **Parameters**
 
@@ -95,12 +95,12 @@ local businesses = exports.kora_jobcreator:getBusinesses()
 **Representative console output**
 
 ```text
-Includes webhook URLs; never forward this to a client.
+Webhook URLs are omitted. Mutating the returned copy does not change live state.
 ```
 
 #### `exports.kora_jobcreator:getBusiness(id)`
 
-One business by id, as a detached copy (safe to mutate without affecting the live registry).
+One public business by id, as a detached copy (safe to mutate without affecting the live registry). Webhook credentials are omitted.
 
 **Parameters**
 
@@ -176,21 +176,21 @@ local counts = exports.kora_jobcreator:getStaffCounts()
 
 #### `exports.kora_jobcreator:recordBusinessLog(businessId, category, message, amount?)`
 
-Lets another resource append a row to a business's activity log/webhook feed as if it were one of this resource's own categories.
+Lets another server resource append a bounded, sanitized row to a business's activity log/webhook feed. Calls are limited to 20 per minute per resource.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `businessId` | string |  |
-| `category` | string | Free-form, truncated to 32 characters; `admin` is used when omitted or not a string. |
-| `message` | string |  |
-| `amount?` | number | Rounded down to a whole number when logged. |
+| `category` | string | Up to 32 letters, digits, `_` or `-`; defaults to `admin` when omitted. |
+| `message` | string | Non-empty text, control characters removed, maximum 512 characters. |
+| `amount?` | number | Optional finite number; rounded down to a whole number when logged. |
 
 **Returns**
 
 - **ok** — true on success.
-- **err** — `'unknown business'` for an unrecognised id.
+- **err** — caller, rate limit, input validation, or unknown business error.
 
 **Example**
 
@@ -210,11 +210,11 @@ Writes the row and, if a webhook is configured for this business's job (or `Conf
 
 | Export | Returns |
 | --- | --- |
-| `getBusinesses()` | Array of every business, sorted by id, with each module including `webhook` fields. Fields per business: `id`, `label`, `job`, `modules`, `rev`. |
-| `getBusiness(id)` | A deep copy of one business (also includes `rev` and a `rejected` list of modules that failed validation), or `nil`. |
+| `getBusinesses()` | Detached array of public businesses, sorted by id; module webhook fields are omitted. |
+| `getBusiness(id)` | Detached public business definition, or `nil`; module webhook fields are omitted. |
 | `getBusinessesByJob(job)` | Sorted array of business ids whose `job` equals the argument. |
 | `getStaffCounts()` | Table of business id to number of verified on-duty staff inside. |
-| `recordBusinessLog(businessId, category, message, amount)` | `true`, or `false` and `'unknown business'`. `category` is truncated to 32 characters (non-strings become `admin`); `amount` is optional and rounded down to a whole number. Writes the log row, the `Kora.logging` event and any webhooks. |
+| `recordBusinessLog(businessId, category, message, amount)` | `true`, or `false` with a validation/rate-limit error. Writes the bounded log row, `Kora.logging` event and configured webhook. |
 
 ```lua
 local ids = exports.kora_jobcreator:getBusinessesByJob('burgershot')
@@ -225,12 +225,12 @@ exports.kora_jobcreator:recordBusinessLog('burgershot', 'admin', 'Audit note', n
 
 | Export | Returns |
 | --- | --- |
-| `getBusinesses()` | Table keyed by business id of the replicated definitions (module `webhook` removed). |
+| `getBusinesses()` | Detached table keyed by business id of the replicated definitions (module `webhook` removed). |
 | `openBusinessMenu()` | Opens the console, as `/jobcreator` does. |
 
 ### Limits and related APIs
 
-`getBusinesses` (server) includes webhook URLs and must never be relayed to a client as-is; use the client export or the replicated `kora_jobcreator:client:sync` data for anything client-facing.
+Server registry exports omit webhook credentials and return detached copies. Use the client export or replicated snapshot for client-facing data.
 
 ## Customer checkout
 

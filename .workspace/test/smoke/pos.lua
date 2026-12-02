@@ -35,7 +35,9 @@ Config = {
 }
 
 local events = {}
+local invokingResource = 'kora_inventory'
 AddEventHandler = function(name, callback) events[name] = callback end
+GetInvokingResource = function() return invokingResource end
 CreateThread = function(callback) callback() end
 GetResourceState = function() return 'started' end
 GetPlayerPed = function() return 1 end
@@ -102,6 +104,10 @@ exports = {
     },
 }
 Kora = {
+    util = {
+        isInteger = function(value) return type(value) == 'number' and value % 1 == 0 end,
+        isFiniteNumber = function(value) return type(value) == 'number' and value == value and value ~= math.huge and value ~= -math.huge end,
+    },
     sql = {
         query = function(sql)
             return sql:find('sale_prices', 1, true) and savedPrices or {}
@@ -118,8 +124,18 @@ Kora = {
     },
     bridge = {
         sendNotify = function() end,
-        addSocietyMoney = function(...) return exports.kora_bossmenu:addBusinessMoney(...) end,
-        removeSocietyMoney = function(...) return exports.kora_bossmenu:removeBusinessMoney(...) end,
+        addSocietyMoney = function(job, amount, reason)
+            accountOps[#accountOps + 1] = { action = 'credit', job = job, amount = amount, reason = reason }
+            bankAccounts[job] = bankAccounts[job] or { account_type = 'job', account_balance = 0 }
+            bankAccounts[job].account_balance = bankAccounts[job].account_balance + amount
+            return true
+        end,
+        removeSocietyMoney = function(job, amount, reason)
+            accountOps[#accountOps + 1] = { action = 'debit', job = job, amount = amount, reason = reason }
+            bankAccounts[job] = bankAccounts[job] or { account_type = 'job', account_balance = 0 }
+            bankAccounts[job].account_balance = bankAccounts[job].account_balance - amount
+            return true
+        end,
     },
 }
 
@@ -141,6 +157,7 @@ H.equal(shelfWritten[1].serverData, nil, 'current stock transfers carry no emplo
 H.equal(shelfWritten[1].price, 100, 'configured shelf prices are rounded down per item')
 
 -- Previously stocked rows can still carry legacy seller attribution.
+source = 0
 events['kora_inventory:server:audit']('purchase', 99, {
     shop = module.id, item = 'burger', amount = 1, price = 100.99,
     serverData = { kora_jobcreator = { business = business.id, shop = module.id, stocker = 'CID-STOCKER' } },
@@ -152,6 +169,15 @@ H.equal(accountOps[2].amount, 10, 'commission uses the committed sale amount')
 H.equal(employeePayments[1].src, 41, 'the authoritative stocker receives the commission')
 H.equal(employeePayments[1].account, 'bank', 'sold-stock commission uses a durable player account')
 H.equal(logEntries[#logEntries].amount, 80, 'sale log records the post-commission business share')
+
+local accountOpsBeforeForgedAudit = #accountOps
+invokingResource = 'untrusted_resource'
+source = 0
+events['kora_inventory:server:audit']('purchase', 99, {
+    shop = module.id, item = 'burger', amount = 1, price = 100,
+})
+H.equal(#accountOps, accountOpsBeforeForgedAudit, 'untrusted resources cannot forge sale audits')
+invokingResource = 'kora_inventory'
 
 local shop = {
     id = 'customer_shop', label = 'Shop', items = { 'burgershot' },

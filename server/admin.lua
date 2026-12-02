@@ -236,27 +236,84 @@ Kora.callback.register('kora_jobcreator:server:balance', function(src, businessI
     return Pos.balance(business.job)
 end, { rateLimit = { max = 10, window = 10000 } })
 
-exports('getBusinesses', function() return State.snapshot(true) end)
-exports('getBusiness', function(id) local business = State.get(id); return business and Functions.copy(business) or nil end)
+---@return table[] public business definitions, sorted by id
+local function getBusinesses()
+    return Functions.copy(State.snapshot())
+end
+
+exports('getBusinesses', getBusinesses)
+
+---@param id string
+---@return table|nil detached public business definition
+local function getBusiness(id)
+    local business = State.snapshotBusiness(id)
+    return business and Functions.copy(business) or nil
+end
+
+exports('getBusiness', getBusiness)
 
 ---@param job string
----@return table[] businesses operating under this job
-exports('getBusinessesByJob', function(job)
+---@return string[] business ids operating under this job
+local function getBusinessesByJob(job)
+    if type(job) ~= 'string' or job == '' then return {} end
     local list = {}
     for _, business in pairs(State.businesses) do
         if business.job == job then list[#list + 1] = business.id end
     end
     table.sort(list)
     return list
-end)
+end
 
-exports('getStaffCounts', function() return Staff.counts() end)
-exports('recordBusinessLog', function(businessId, category, message, amount)
+exports('getBusinessesByJob', getBusinessesByJob)
+
+---@return table<string, integer> current verified staff counts
+local function getStaffCounts()
+    return Staff.counts()
+end
+
+exports('getStaffCounts', getStaffCounts)
+local logExportLimiter = Kora.util.rateLimiter(20, 60000)
+
+---@param businessId string
+---@param category? string
+---@param message string
+---@param amount? number
+---@return boolean ok
+---@return string|nil err
+local function recordBusinessLog(businessId, category, message, amount)
+    local caller = GetInvokingResource()
+    if type(caller) ~= 'string' or caller == '' then return false, 'calling resource required' end
+    if type(businessId) ~= 'string' or businessId == '' then return false, 'invalid business id' end
+
+    local allowed = logExportLimiter:consume(caller, GetGameTimer())
+    if not allowed then return false, 'rate limit exceeded' end
+
     local business = State.get(businessId)
     if not business then return false, 'unknown business' end
+
+    local safeCategory = 'admin'
+    if category ~= nil then
+        if type(category) ~= 'string' or not category:match('^[%w_%-]+$') then
+            return false, 'invalid category'
+        end
+        safeCategory = category:sub(1, 32)
+    end
+
+    local safeMessage = type(message) == 'string'
+        and Kora.util.cleanText(message, { maxLength = 512, empty = 'nil' }) or nil
+    if not safeMessage then return false, 'invalid message' end
+
+    local safeAmount
+    if amount ~= nil then
+        if not Kora.util.isFiniteNumber(amount) then return false, 'invalid amount' end
+        safeAmount = math.floor(amount)
+    end
+
     Logs.record(business, {
-        category = type(category) == 'string' and category:sub(1, 32) or 'admin',
-        message = tostring(message), amount = tonumber(amount),
+        category = safeCategory,
+        message = safeMessage, amount = safeAmount,
     })
     return true
-end)
+end
+
+exports('recordBusinessLog', recordBusinessLog)

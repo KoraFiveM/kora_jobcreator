@@ -44,11 +44,13 @@ CreateThread(function()
     State.broadcast()
 end)
 
----A client that just loaded a character asks for the world it should build.
----This is deliberately a push rather than relying on the join-time broadcast:
----a player who connects mid-restart would otherwise see nothing.
-RegisterNetEvent('QBCore:Server:PlayerLoaded', function()
-    if State.ready then State.broadcast(source) end
+---A local kora_core event announces that a character loaded. Push the snapshot
+---to that player rather than relying on a boot-time broadcast they may have missed.
+AddEventHandler('QBCore:Server:PlayerLoaded', function(player)
+    if source ~= 0 or GetInvokingResource() ~= 'kora_core' or not State.ready then return end
+    local src = player and player.PlayerData and player.PlayerData.source or source
+    if not Kora.util.isInteger(src) or src < 1 then return end
+    State.broadcast(src)
 end)
 
 ---Log trimming is periodic rather than per-write: a busy till writes several

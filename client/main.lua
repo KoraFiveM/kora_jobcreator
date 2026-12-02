@@ -46,6 +46,7 @@ end
 
 ---@param definitions table[]
 local function apply(definitions)
+    if type(definitions) ~= 'table' then return end
     local incoming = {}
     for _, definition in ipairs(definitions or {}) do
         if type(definition) == 'table' and type(definition.id) == 'string' then
@@ -76,23 +77,28 @@ RegisterNetEvent('kora_jobcreator:client:useableVitals', function(health, armor)
     local metadata = exports.kora_core:getPlayerData({ 'metadata' })
     if metadata and (metadata.isdead or metadata.inlaststand) then return end
 
-    if health then
+    if Kora.util.isInteger(health) then
         SetEntityHealth(ped, math.max(0, math.min(GetEntityMaxHealth(ped), GetEntityHealth(ped) + health)))
     end
-    if armor then
+    if Kora.util.isInteger(armor) then
         SetPedArmour(ped, math.max(0, math.min(100, GetPedArmour(ped) + armor)))
     end
 end)
 
-RegisterNetEvent('kora_jobcreator:client:sync', apply)
+RegisterNetEvent('kora_jobcreator:client:sync', function(definitions)
+    if source ~= 65535 then return end
+    apply(definitions)
+end)
 
 RegisterNetEvent('kora_jobcreator:client:business', function(id, definition)
+    if source ~= 65535 then return end
     if type(id) ~= 'string' then return end
     if definition then applyBusiness(definition) else removeBusiness(id) end
     Creator.refresh()
 end)
 
 RegisterNetEvent('kora_jobcreator:client:staff', function(counts)
+    if source ~= 65535 then return end
     Client.staff = type(counts) == 'table' and counts or {}
     Creator.refresh()
 end)
@@ -113,7 +119,8 @@ end
 
 ---A job change does not move any zone, but it does change what the player may
 ---see and whether they should be clocked in where they are standing.
-RegisterNetEvent('QBCore:Client:OnJobUpdate', function()
+local function handleJobUpdate()
+    if source ~= 65535 and GetInvokingResource() ~= 'kora_core' then return end
     -- kora_core can emit the compatibility job event more than once for one
     -- replicated change. Presence only depends on the job name, so repeating
     -- the same transition would send identical enter/leave callbacks for every
@@ -135,7 +142,9 @@ RegisterNetEvent('QBCore:Client:OnJobUpdate', function()
         end
         Creator.refresh()
     end)
-end)
+end
+
+RegisterNetEvent('QBCore:Client:OnJobUpdate', handleJobUpdate)
 
 local function hydrate()
     -- Login, job, and duty events can all be delivered as the client mirror
@@ -172,5 +181,16 @@ AddEventHandler('onClientResourceStop', function(resource)
     live = {}
 end)
 
-exports('getBusinesses', function() return Client.definitions end)
-exports('openBusinessMenu', function() Creator.open() end)
+---@return table<string, table> detached public business definitions
+local function getBusinesses()
+    return Kora.util.deepClone(Client.definitions)
+end
+
+exports('getBusinesses', getBusinesses)
+
+---Opens the business management console for this client.
+local function openBusinessMenu()
+    Creator.open()
+end
+
+exports('openBusinessMenu', openBusinessMenu)
