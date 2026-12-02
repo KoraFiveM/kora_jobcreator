@@ -107,17 +107,26 @@ local function forget(src)
 end
 
 AddEventHandler('playerDropped', function() forget(source) end)
-AddEventHandler('QBCore:Server:OnPlayerUnload', function(src) forget(src) end)
+AddEventHandler('QBCore:Server:OnPlayerUnload', function(src)
+    if source ~= 0 or GetInvokingResource() ~= 'kora_core' then return end
+    forget(src)
+end)
 AddEventHandler('QBCore:Server:OnJobUpdate', function(src)
+    if source ~= 0 or GetInvokingResource() ~= 'kora_core' then return end
     if prune(src) then publish() end
 end)
 AddEventHandler('QBCore:Server:SetDuty', function(src, onDuty)
+    if source ~= 0 or GetInvokingResource() ~= 'kora_core' then return end
     if onDuty ~= true then forget(src)
     elseif prune(src) then publish() end
 end)
 ---Sent by a client that is stopping this resource: it is still connected, so
 ---nothing else would ever clear its presence.
-RegisterNetEvent('kora_jobcreator:server:leaveAll', function() forget(source) end)
+RegisterNetEvent('kora_jobcreator:server:leaveAll', function()
+    local src = source
+    if not Kora.util.isInteger(src) or src < 1 then return end
+    forget(src)
+end)
 
 -- A forged client never gets counted in the first place, and this sweep closes
 -- stale position/lifecycle windows even if its matching leave event never came.

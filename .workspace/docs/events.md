@@ -11,11 +11,11 @@ Callbacks use `Kora.callback`. Every server callback has a rate limit, shown as 
 
 | Event | Direction | Description |
 | --- | --- | --- |
-| `kora_jobcreator:client:sync` | server to client | Full replacement list of business definitions. Sent on boot and to a player on `QBCore:Server:PlayerLoaded`. |
-| `kora_jobcreator:client:business` | server to client | One changed business definition, or its id with no definition when deleted. Other businesses stay live. |
-| `kora_jobcreator:client:useableVitals` | server to client | Applies saved health and armor changes to the player after the server consumes a status item. |
-| `kora_jobcreator:client:staff` | server to client | Table of business id to staff count. |
-| `kora_jobcreator:server:leaveAll` | client to server | Sent when a client stops this resource; clears that player's presence. |
+| `kora_jobcreator:client:sync` | server to client | Full replacement list of business definitions. The client accepts this only from the server. Sent on boot and to a player on the server-local `QBCore:Server:PlayerLoaded` event. |
+| `kora_jobcreator:client:business` | server to client | One changed business definition, or its id with no definition when deleted. The client accepts this only from the server. |
+| `kora_jobcreator:client:useableVitals` | server to client | Applies validated saved health and armor changes to the player after the server consumes a status item. |
+| `kora_jobcreator:client:staff` | server to client | Table of business id to staff count; the client accepts this only from the server. |
+| `kora_jobcreator:server:leaveAll` | client to server | Sent when a client stops this resource; clears only the network caller's presence. |
 
 `GlobalState.kora_jobcreator` holds the current public business snapshot for clients
 initializing or reconnecting. Each business includes a server-computed `rev`.
@@ -27,12 +27,12 @@ props, zones, and targets, and rebuild only changed modules.
 
 | Event | Where | Use |
 | --- | --- | --- |
-| `QBCore:Server:PlayerLoaded` | server | Sends the current snapshot to that player. |
-| `QBCore:Server:OnPlayerUnload`, `playerDropped` | server | Clears presence and pending payment state on drop. |
-| `QBCore:Server:OnJobUpdate`, `QBCore:Server:SetDuty` | server | Re-validates presence; going off duty clears it. |
-| `QBCore:Client:OnJobUpdate` | client | Re-sends enter or leave for businesses the player is inside, and refreshes the console. |
-| `kora_inventory:server:sessionClosed` | server | Legacy intake stash compatibility; normal Stock Shop restocking uses Appshell. |
-| `kora_inventory:server:audit` | server | Action `purchase` credits the business and pays commission. |
+| `QBCore:Server:PlayerLoaded` | server | Accepts only a local event from `kora_core`; sends the current snapshot to the loaded player. |
+| `QBCore:Server:OnPlayerUnload`, `playerDropped` | server | `kora_core`'s local unload event clears presence; `playerDropped` clears presence and pending payment state. |
+| `QBCore:Server:OnJobUpdate`, `QBCore:Server:SetDuty` | server | Accepts only local events from `kora_core`; re-validates presence, and going off duty clears it. |
+| `QBCore:Client:OnJobUpdate` | client | Accepts the local `kora_core` compatibility event or server-originated net event, then re-sends enter or leave for businesses the player is inside. |
+| `kora_inventory:server:sessionClosed` | server | Accepts only local events from `kora_inventory`; legacy intake stash compatibility. |
+| `kora_inventory:server:audit` | server | Accepts only local events from `kora_inventory`; action `purchase` credits the business and pays commission. |
 | `onClientResourceStop` | client | Tears down props and targets. |
 
 The resource also registers a `swapItems` hook for legacy intake stash compatibility. Current Stock Shop transfers are initiated in Appshell and validate accepted items server-side.

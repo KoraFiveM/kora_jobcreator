@@ -34,16 +34,26 @@ H.ok(attach and attach:find('option.onSelect = runSelection', 1, true),
     'every target option is wrapped before registration')
 for _, name in ipairs({ 'attachCraftingLocation', 'attachStoreLocation' }) do
     local body = business:match('function Business%.' .. name .. '%(.-\nend\n')
-    H.ok(body and body:find('CreateThread(function()', 1, true),
+    local threaded = body and (body:find('onSelect = runInThread(function()', 1, true)
+        or body:find('CreateThread(function() select_', 1, true))
+    H.ok(threaded,
         name .. ' hands yielding selections to their own thread')
 end
 H.ok(attach and attach:find('CreateThread(function() select_', 1, true),
     'onSelect never yields on kora_target\'s own tick thread')
 
-H.ok(main:find("RegisterNetEvent('QBCore:Client:OnJobUpdate'", 1, true), 'job changes are handled')
-local jobUpdate = main:match("RegisterNetEvent%('QBCore:Client:OnJobUpdate'.-\nend%)")
+H.ok(main:find("RegisterNetEvent('QBCore:Client:OnJobUpdate', handleJobUpdate)", 1, true), 'job changes are handled')
+local jobUpdate = main:match('local function handleJobUpdate.-\nend')
 H.ok(jobUpdate and jobUpdate:find('CreateThread', 1, true),
     'the job-update handler does not call the server on the event thread')
+H.ok(jobUpdate and jobUpdate:find("GetInvokingResource() ~= 'kora_core'", 1, true)
+    and jobUpdate:find('source ~= 65535', 1, true),
+    'job updates accept only kora_core local events or server-originated network events')
+for _, event in ipairs({ 'sync', 'business', 'staff', 'useableVitals' }) do
+    local body = main:match("RegisterNetEvent%('kora_jobcreator:client:" .. event .. "'.-\nend%)")
+    H.ok(body and body:find('source ~= 65535', 1, true),
+        ('client event %s rejects locally forged calls'):format(event))
+end
 
 --
 -- `cache` and `lib` are ox_lib globals. kora_lib has neither, and referencing one
@@ -78,21 +88,21 @@ H.nope(creator:find('setClipboard', 1, true), 'the builder never hands back a sn
 H.ok(creator:find("Kora.callback.trigger('kora_jobcreator:server:saveModule'", 1, true),
     'a built module goes straight to the server')
 H.ok(creator:find('Kora.zones.startCreator', 1, true), 'zones are placed in-world')
-H.ok(creator:find('Kora.placement.start', 1, true), 'props are placed in-world')
-H.ok(creator:find('Kora.raycast.fromCamera', 1, true), 'an existing object is picked by looking at it')
+H.ok(business:find('Kora.entities.create', 1, true), 'props are spawned through the Kora entity helper')
+H.ok(creator:find('Kora.raycast.getCoords', 1, true), 'creator locations use the Kora raycast helper')
 
 H.ok(creator:find("local APP_ID = 'kora_jobcreator:management'", 1, true),
     'the management console has one namespaced AppShell id')
 H.ok(creator:find('Kora.nui.registerApp(definition)', 1, true),
     'business management is registered with AppShell')
-H.ok(creator:find("openManagement(state, 'modules')", 1, true),
-    'the console resumes on the Modules sidebar page after an editor')
-H.ok(creator:find("id = 'businesses:add-module'", 1, true)
-    and creator:find("id = 'businesses:edit-module'", 1, true),
-    'module creation and rebuilding are AppShell actions')
+H.ok(creator:find("openManagement(state, 'overview')", 1, true),
+    'the console resumes on the business overview after an editor')
+H.ok(creator:find("businesses:select-module'", 1, true)
+    and creator:find("businesses:remove-module'", 1, true),
+    'module selection and deletion are AppShell actions')
 H.ok(creator:find('closeBeforeAction = true', 1, true),
     'world-editor actions release AppShell focus before running')
-H.ok(creator:find('state.moduleIndex = position or index', 1, true),
+H.ok(creator:find('state.moduleIndex = tonumber(result) or index', 1, true),
     'editor resume preserves the selected module')
 H.ok(creator:find('function Creator.refresh()', 1, true)
     and main:find('Creator.refresh()', 1, true),
@@ -102,11 +112,11 @@ H.ok(creator:find("Kora.callback.trigger('kora_jobcreator:server:removeModule'",
     and creator:find("Kora.callback.trigger('kora_jobcreator:server:deleteBusiness'", 1, true),
     'AppShell actions still submit intent through the authoritative server callbacks')
 
-local crafting = creator:match('fieldsFor%.Crafting = function%(business%).-\nend')
-H.ok(crafting and crafting:find("type = 'multiselect'", 1, true),
+local crafting = creator
+H.ok(crafting:find("id = 'recipes'.-type = 'multiselect'", 1),
     'crafting benches choose recipes with the shared multiselect field')
-H.ok(crafting and crafting:find('recipes = values.recipes', 1, true),
-    'the selected recipe ids are forwarded as intent for schema validation')
+H.ok(crafting:find("id = 'crafters:recipes'", 1, true),
+    'recipe selection is an AppShell action')
 H.nope(crafting and crafting:find('while true do', 1, true),
     'crafting no longer loops through one recipe picker per selection')
 
@@ -133,13 +143,19 @@ GetCurrentResourceName = function() return 'kora_jobcreator' end
 RegisterNetEvent = function(name, callback) handlers[name] = callback end
 AddEventHandler = RegisterNetEvent
 CreateThread, exports = function() end, function() end
+Kora = { callback = { register = function() end } }
 TriggerServerEvent = function(name)
     H.equal(name, 'kora_jobcreator:server:leaveAll', 'resource stop retains its presence cleanup event')
     leaveAll = leaveAll + 1
 end
+source = 0
+GetInvokingResource = function() return 'kora_core' end
 dofile(arg[1] or 'client/main.lua')
 local sync = handlers['kora_jobcreator:client:sync']
 local first, neighbour = { id = 'one', rev = '1' }, { id = 'two', rev = '1' }
+sync({ first, neighbour })
+H.equal(#created, 0, 'a local resource cannot forge a server sync')
+source = 65535
 sync({ first, neighbour })
 local original
 for _, record in ipairs(created) do if record.definition == first then original = record end end

@@ -70,6 +70,10 @@ local function nonnegativePrice(value)
     if price and price >= 0 then return price end
 end
 
+local function bankingReady()
+    return GetResourceState('kora_banking') == 'started'
+end
+
 local function closedShopHasCapacity(business)
     local maximum = math.max(0, math.floor(tonumber(Config.MaxEmployeesForClosedShop) or 1))
     return Staff.countFor(business.id) < maximum
@@ -256,7 +260,7 @@ end
 Pos.loadPrices = loadPrices
 
 local function businessAccount(job, create)
-    if GetResourceState('kora_banking') ~= 'started' then
+    if not bankingReady() then
         return nil, 'Business banking is unavailable.'
     end
     local banking = exports.kora_banking
@@ -286,7 +290,7 @@ function Pos.credit(job, amount, reason)
     amount = wholeMoney(amount or 0)
     if not amount then return false, 'Invalid account amount.' end
     if amount <= 0 then return true end
-    if not bossMenuReady() then return false, 'no business account resource is running' end
+    if not bankingReady() then return false, 'no business account resource is running' end
     ---@type KoraBossMenuLedgerExports
     return Kora.bridge.addSocietyMoney(job, amount, reason)
 end
@@ -299,7 +303,7 @@ function Pos.debit(job, amount, reason)
     amount = wholeMoney(amount or 0)
     if not amount then return false, 'Invalid account amount.' end
     if amount <= 0 then return true end
-    if not bossMenuReady() then return false, 'no business account resource is running' end
+    if not bankingReady() then return false, 'no business account resource is running' end
     ---@type KoraBossMenuLedgerExports
     return Kora.bridge.removeSocietyMoney(job, amount, reason)
 end
@@ -526,6 +530,8 @@ end
 
 ---Legacy stash closure handler; the current Stock Shop flow uses Appshell.
 AddEventHandler('kora_inventory:server:sessionClosed', function(src, session)
+    if source ~= 0 or GetInvokingResource() ~= 'kora_inventory' then return end
+    if not Kora.util.isInteger(src) or src < 1 or type(session) ~= 'table' then return end
     local shopId = shopIdFromStockKey(session and session.secondary)
     if not shopId then return end
     CreateThread(function() Pos.intake(src, shopId) end)
@@ -534,6 +540,8 @@ end)
 ---Instant feedback at drag time for an item the till will never accept, so an
 ---employee is not left wondering why it stayed in the stash.
 exports.kora_inventory:RegisterHook('swapItems', function(payload)
+    if GetInvokingResource() ~= 'kora_inventory' or type(payload) ~= 'table' then return end
+    if type(payload.toInventory) ~= 'string' or type(payload.itemName) ~= 'string' then return end
     local shopId = shopIdFromStockKey(payload.toInventory)
     if not shopId then return end
     if Pos.accepts(shopId, payload.itemName) then return end
@@ -596,7 +604,14 @@ local function settleSale(src, business, module, details)
 end
 
 AddEventHandler('kora_inventory:server:audit', function(action, src, details)
+    if source ~= 0 or GetInvokingResource() ~= 'kora_inventory' then return end
     if action ~= 'purchase' or type(details) ~= 'table' then return end
+    if not Kora.util.isInteger(src) or src < 1 or type(details.shop) ~= 'string'
+        or type(details.item) ~= 'string' or details.item == ''
+        or not Kora.util.isInteger(details.amount) or details.amount < 1
+        or not Kora.util.isFiniteNumber(details.price) or details.price < 0 then
+        return
+    end
     local business, module = Pos.context(details.shop)
     if business then settleSale(src, business, module, details) end
 end)
