@@ -77,10 +77,11 @@ local function driverEnsureTables(_, specs, resource, callback)
     eq(specs, KoraJobCreatorTables, 'actual main ensures the declared schema')
     local names = {}
     for _, spec in ipairs(specs) do names[spec.name] = true end
-    for _, name in ipairs({ 'kora_jobcreator', 'kora_jobcreator_prices', 'kora_jobcreator_logs', 'kora_jobcreator_deleted' }) do
+    for _, name in ipairs({ 'kora_jobcreator', 'kora_jobcreator_prices', 'kora_jobcreator_logs',
+        'kora_jobcreator_business_recipes', 'kora_jobcreator_deleted', 'kora_jobcreator_sale_prices' }) do
         eq(names[name], true, 'schema declares ' .. name)
     end
-    eq(#specs, 4, 'schema declares exactly the four tables')
+    eq(#specs, 6, 'schema declares exactly the six tables')
     callback({})
 end
 local function driverTransaction(_, queries, ...)
@@ -135,9 +136,11 @@ end }
 dofile('../kora_sql/init.lua')
 GetCurrentResourceName = function() return 'kora_jobcreator' end
 RegisterNetEvent = function() end
+GlobalState = {}
 TriggerClientEvent = function(name, target, snapshot)
-    eq(name, 'kora_jobcreator:client:sync', 'existing sync event unchanged')
-    published[#published + 1] = { target = target, snapshot = clone(snapshot) }
+    if name == 'kora_jobcreator:client:sync' or name == 'kora_jobcreator:client:business' then
+        published[#published + 1] = { target = target, snapshot = clone(GlobalState.kora_jobcreator or snapshot) }
+    end
 end
 dofile(root .. 'config.lua')
 dofile(root .. 'server/tables.lua')
@@ -147,8 +150,11 @@ local function boot()
     assert(load(stateSource, '@' .. statePath))()
     startupOrder = {}
     KoraJobCreator.pos = { register = function() end, resetBusiness = function() end,
-        loadPrices = function() startupOrder[#startupOrder + 1] = 'prices' end }
+        newSalePriceStatement = function() end,
+        loadPrices = function() startupOrder[#startupOrder + 1] = 'prices'; return true end }
     KoraJobCreator.crafting = { registerUseable = function() end }
+    KoraJobCreator.recipes = { load = function() startupOrder[#startupOrder + 1] = 'recipes'; return true end,
+        removeBusiness = function() end }
     KoraJobCreator.staff = { counts = function() return {} end }
     KoraJobCreator.logs = { record = function(business, entry)
         logs[#logs + 1] = { id = business.id, entry = clone(entry) }
@@ -165,12 +171,13 @@ local function boot()
     eq(State.ready, true, 'actual main marks ready after successful schema ensure and load')
     eq(startupOrder[1], 'migrate', 'schema ensure occurs before persisted data reads')
     eq(startupOrder[2], 'prices', 'existing price load order preserved')
-    eq(startupOrder[3], 'business_query', 'actual state loads after schema completion')
+    eq(startupOrder[3], 'recipes', 'business recipes load before businesses go live')
+    eq(startupOrder[4], 'business_query', 'actual state loads after schema completion')
     return State
 end
 local State = boot()
 eq(State.get('burgershot').label, 'Burger Shot', 'fresh installation seeds demo')
-eq(#State.get('burgershot').modules, 6, 'shipped modules pass actual validator')
+eq(#State.get('burgershot').modules, 7, 'shipped modules pass actual validator')
 eq(rows.burgershot.label, 'Burger Shot', 'seed is durably represented by inert row')
 eq(type(jobs.burgershot), 'table', 'seed job registered on first boot')
 local deleted = callbacks['kora_jobcreator:server:deleteBusiness']

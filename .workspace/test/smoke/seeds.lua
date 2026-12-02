@@ -8,7 +8,7 @@ local H = dofile('.workspace/test/harness.lua')
 Config = {
     stash = { slots = 50, weight = 1000000 },
     pos = { shopSlots = 50, stockSlots = 50, currency = 'cash' },
-    recipes = {}, shopItems = {}, seeds = {},
+    shopItems = {}, seeds = {},
 }
 Kora = { blips = { getCategoryIds = function()
     return { Business = 15, Restaurant = 34 }
@@ -26,29 +26,8 @@ local function loadAll(directory)
     return #files
 end
 
-H.ok(loadAll('shared/recipes') > 0, 'at least one recipe file ships')
 H.ok(loadAll('shared/shopitems') > 0, 'at least one shop-item file ships')
 H.ok(loadAll('shared/businesses') > 0, 'at least one seed file ships')
-
-local recipeCount = 0
-for id, recipe in pairs(Config.recipes) do
-    recipeCount = recipeCount + 1
-    H.equal(type(id), 'string', 'a recipe id is a string')
-    H.ok(type(recipe.label) == 'string' and recipe.label ~= '', ('recipe %s has a label'):format(id))
-    H.ok(type(recipe.give) == 'table' and #recipe.give > 0, ('recipe %s produces something'):format(id))
-    for _, entry in ipairs(recipe.give) do
-        H.ok(type(entry.item) == 'string', ('recipe %s names what it gives'):format(id))
-    end
-    for _, entry in ipairs(recipe.ingredients or {}) do
-        H.ok(type(entry.item) == 'string', ('recipe %s names its ingredients'):format(id))
-        H.ok((tonumber(entry.amount) or 0) > 0, ('recipe %s uses a positive amount'):format(id))
-    end
-    if recipe.anim then
-        H.ok(type(recipe.anim.dict) == 'string' and type(recipe.anim.clip) == 'string',
-            ('recipe %s has a complete animation'):format(id))
-    end
-end
-H.ok(recipeCount > 0, 'recipes were registered')
 
 for name, list in pairs(Config.shopItems) do
     H.ok(#list > 0, ('shop list %s is not empty'):format(name))
@@ -85,13 +64,9 @@ for _, seed in ipairs(Config.seeds) do
     H.equal(#business.rejected, 0, ('seed %s has no rejected modules'):format(business.id))
     H.ok(#business.modules > 0, ('seed %s has modules'):format(business.id))
 
-    -- Every recipe and shop list a seed refers to must actually exist, or the
-    -- bench renders empty and the till silently accepts nothing.
+    -- Every shop list a seed refers to must exist. Recipes are created for each business in its Appshell.
     for _, module in ipairs(business.modules) do
-        for _, recipeId in ipairs(module.recipes or {}) do
-            H.ok(Config.recipes[recipeId], ('seed %s references recipe %s'):format(business.id, recipeId))
-        end
-        for _, listName in ipairs(module.items or {}) do
+        for _, listName in ipairs(module.moduleType == 'POS' and module.items or {}) do
             H.ok(Config.shopItems[listName], ('seed %s references shop list %s'):format(business.id, listName))
         end
     end

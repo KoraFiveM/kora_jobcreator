@@ -20,6 +20,13 @@ Config.command = 'jobcreator'
 
 Config.notifyTitle = 'Job Creator'
 
+---Fraction withheld from closed-shop sales before the remainder reaches the business.
+Config.ClosedShop = 0.05
+
+---Open Shop is available only while the in-zone employee count is below this limit.
+---With a limit of 2, Open Shop is available when zero or one employee is present.
+Config.MaxEmployeesForClosedShop = 2
+
 Config.pos = {
     ---Slots/weight of the customer-facing shop inventory.
     shopSlots = 50,
@@ -32,6 +39,16 @@ Config.pos = {
     ---Hard cap on any price an employee may set, so a typo cannot create a
     ---multi-million dollar till entry.
     maxPrice = 1000000,
+
+}
+
+---Employee pickup stores (business Stores page): priced ingredient lists with
+---unlimited supply.
+Config.stores = {
+    ---Account a store that is paid for by the employee charges. `cash` or `bank`.
+    account = 'bank',
+    ---Largest quantity one pickup may request.
+    maxQuantity = 100,
 }
 
 Config.stash = {
@@ -42,13 +59,11 @@ Config.stash = {
 ---Portable card machine: an item that lets an employee bill a nearby player.
 Config.payment = {
     item = 'cardmachine',
-    ---Fraction of every manual payment paid to the employee who took it.
+    ---Fraction of each item sale paid to the employee who took it.
     commission = 0.10,
     ---Both players must be within this many metres of each other.
     distance = 5.0,
     maxAmount = 1000000,
-    ---Account the customer is billed from.
-    account = 'bank',
 }
 
 ---Panic button on a POS module.
@@ -97,10 +112,6 @@ Config.skills = {
         exports.kora_core:setMetaData(src, 'skills', skills)
     end,
 }
-
----Reusable recipe library, keyed by id. Populated by `shared/recipes/*.lua`.
----A Crafting module refers to these by id, so the same recipe is written once.
-Config.recipes = {}
 
 ---Reusable shop item lists, keyed by list name. Populated by
 ---`shared/shopitems/*.lua`. A POS module refers to these by name. An item in a

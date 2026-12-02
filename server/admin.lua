@@ -9,16 +9,16 @@ KoraJobCreator = KoraJobCreator or {}
 
 local S = KoraJobCreator.schema
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Logs = KoraJobCreator.logs
 local Staff = KoraJobCreator.staff
-
----@class KoraBossMenuBalanceExports
----@field getBusinessBalance fun(self: KoraBossMenuBalanceExports, jobName: string): number?, string?
+local Recipes = KoraJobCreator.recipes
+local Pos = KoraJobCreator.pos
 
 ---@param business table
 ---@return table[] a detached copy of the module list
 local function copyModules(business)
-    return json.decode(json.encode(business.modules)) or {}
+    return Functions.copy(business.modules) or {}
 end
 
 ---@param src integer
@@ -104,6 +104,7 @@ Kora.callback.register('kora_jobcreator:server:deleteBusiness', function(src, bu
 
     local ok, removeErr = State.remove(business.id)
     if not ok then return false, removeErr end
+    Recipes.removeBusiness(business.id)
 
     -- Logged against the business that no longer exists on purpose: the row
     -- survives it, and "who deleted this" is exactly what you want afterwards.
@@ -117,7 +118,7 @@ Kora.callback.register('kora_jobcreator:server:module', function(src, businessId
     if not business then return nil, err end
     local module = State.module(business, index)
     if not module then return nil, 'That module no longer exists.' end
-    return json.decode(json.encode(module))
+    return Functions.copy(module)
 end, { rateLimit = { max = 10, window = 10000 } })
 
 ---Appends a module (`index` nil) or replaces one in place.
@@ -130,8 +131,24 @@ Kora.callback.register('kora_jobcreator:server:saveModule', function(src, busine
 
     local modules = copyModules(business)
     local position = tonumber(index)
+    if position then position = math.floor(position) end
+
+    -- Business-wide modules (Sales Items) exist once; a second one would be
+    -- dropped by the validator, so refuse it here and say why.
+    if S.moduleType[module.moduleType].unique then
+        for existingIndex, existing in ipairs(modules) do
+            if existing.moduleType == module.moduleType and existingIndex ~= position then
+                return false, 'This business already has that module.'
+            end
+        end
+    end
+    -- A closed shop decides who may browse by counting staff in the business
+    -- zone. Without a perimeter there is nothing to count.
+    if module.moduleType == 'POS' and module.closedShop and not S.hasPerimeter(business) then
+        return false, 'A closed shop needs a business Zone first.'
+    end
+
     if position then
-        position = math.floor(position)
         if not modules[position] then return false, 'That module no longer exists.' end
         modules[position] = module
     else
@@ -166,6 +183,47 @@ Kora.callback.register('kora_jobcreator:server:removeModule', function(src, busi
     return true
 end, { rateLimit = { max = 20, window = 30000 } })
 
+Kora.callback.register('kora_jobcreator:server:saveUseable', function(src, businessId, name, behavior)
+    local business, err = authorise(src, businessId, true)
+    if not business then return false, err end
+    local item = S.itemName(name)
+    if not item then return false, 'Choose an item from Sales Items.' end
+
+    local modules = copyModules(business)
+    local position
+    for index, module in ipairs(modules) do
+        if module.moduleType == 'UseableItem' and module.item == item then
+            position = index
+            break
+        end
+    end
+
+    if behavior == false then
+        if not position then return false, 'That item has no useable behavior here.' end
+        table.remove(modules, position)
+    else
+        if not S.sellsItem(business, item) then return false, 'Choose an item from Sales Items.' end
+        if type(behavior) ~= 'table' or (behavior.useType ~= 'status' and behavior.useType ~= 'package') then
+            return false, 'Choose status changes or package contents.'
+        end
+        local module, moduleErr = S.normaliseModule({
+            moduleType = 'UseableItem', item = item, useType = behavior.useType,
+            status = behavior.status, contents = behavior.contents,
+            time = behavior.time, progressLabel = behavior.progressLabel, animation = behavior.animation,
+        })
+        if not module then return false, moduleErr end
+        modules[position or #modules + 1] = module
+    end
+
+    local saved, saveErr = State.persist({ id = business.id, label = business.label, job = business.job, modules = modules })
+    if not saved then return false, saveErr end
+    Logs.record(saved, {
+        category = 'admin', src = src,
+        message = ('%s useable behavior for %s.'):format(behavior == false and 'Removed' or 'Saved', item),
+    })
+    return true
+end, { rateLimit = { max = 20, window = 30000 } })
+
 Kora.callback.register('kora_jobcreator:server:logs', function(src, businessId, limit)
     local business, err = authorise(src, businessId, false)
     if not business then return nil, err end
@@ -175,13 +233,11 @@ end, { rateLimit = { max = 10, window = 10000 } })
 Kora.callback.register('kora_jobcreator:server:balance', function(src, businessId)
     local business, err = authorise(src, businessId, false)
     if not business then return nil, err end
-    if GetResourceState('kora_bossmenu') ~= 'started' then return nil, 'No business account resource is running.' end
-    ---@type KoraBossMenuBalanceExports
-    return Kora.bridge.getSocietyAccountBalance(business.job)
+    return Pos.balance(business.job)
 end, { rateLimit = { max = 10, window = 10000 } })
 
 exports('getBusinesses', function() return State.snapshot(true) end)
-exports('getBusiness', function(id) local business = State.get(id); return business and json.decode(json.encode(business)) or nil end)
+exports('getBusiness', function(id) local business = State.get(id); return business and Functions.copy(business) or nil end)
 
 ---@param job string
 ---@return table[] businesses operating under this job

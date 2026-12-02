@@ -27,6 +27,16 @@ KoraJobCreatorTables = {
         primary = { 'shop', 'item' },
     },
     {
+        name = 'kora_jobcreator_sale_prices',
+        collate = 'utf8mb4_unicode_ci',
+        columns = {
+            { name = 'business', type = 'varchar(64)' },
+            { name = 'item', type = 'varchar(64)' },
+            { name = 'price', type = 'int', unsigned = true },
+        },
+        primary = { 'business', 'item' },
+    },
+    {
         name = 'kora_jobcreator_logs',
         collate = 'utf8mb4_unicode_ci',
         columns = {
@@ -42,6 +52,18 @@ KoraJobCreatorTables = {
         indexes = {
             { name = 'kora_jobcreator_logs_business', columns = { 'business', 'id' } },
         },
+    },
+    {
+        -- In-game recipes, private to the business that created them.
+        name = 'kora_jobcreator_business_recipes',
+        collate = 'utf8mb4_unicode_ci',
+        columns = {
+            { name = 'business', type = 'varchar(64)' },
+            { name = 'id', type = 'varchar(64)' },
+            { name = 'data', type = 'longtext' },
+            { name = 'updated_at', type = 'timestamp', default = { raw = 'CURRENT_TIMESTAMP' }, on_update = 'CURRENT_TIMESTAMP' },
+        },
+        primary = { 'business', 'id' },
     },
     {
         name = 'kora_jobcreator_deleted',

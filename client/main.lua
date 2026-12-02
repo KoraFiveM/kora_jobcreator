@@ -1,10 +1,8 @@
 -- Lifecycle: receive the world, rebuild it, and tear it down cleanly.
 --
--- A sync is a full replacement rather than a diff. Definitions change rarely
--- (an admin editing one), and rebuilding a business outright is both simpler to
--- reason about and impossible to leave half-applied -- the alternative would be
--- diffing zone geometry, prop placement and target registrations against each
--- other for no measurable gain.
+-- Boot and player-load syncs replace the full definition snapshot. A live edit
+-- sends one business, so unchanged props, zones and targets can stay registered
+-- while the edited module rebuilds.
 
 KoraJobCreator = KoraJobCreator or {}
 
@@ -19,37 +17,80 @@ local live = {}
 local hydrating = false
 local lastPresenceJob = nil
 
+local function removeBusiness(id)
+    local business = live[id]
+    if business then Business.destroy(business) end
+    live[id] = nil
+    Client.definitions[id] = nil
+end
+
+local function applyBusiness(definition)
+    if type(definition) ~= 'table' or type(definition.id) ~= 'string' then return end
+
+    local id = definition.id
+    local previous = Client.definitions[id]
+    if not previous then
+        Client.definitions[id] = definition
+        live[id] = Business.create(definition)
+    elseif previous.rev ~= definition.rev then
+        local business = live[id]
+        if business and Business.update then
+            Business.update(business, definition)
+        else
+            if business then Business.destroy(business) end
+            live[id] = Business.create(definition)
+        end
+        Client.definitions[id] = definition
+    end
+end
+
 ---@param definitions table[]
 local function apply(definitions)
     local incoming = {}
-    for _, definition in ipairs(definitions or {}) do incoming[definition.id] = definition end
-
-    for id, business in pairs(live) do
-        if not incoming[id] then
-            Business.destroy(business)
-            live[id] = nil
-            Client.definitions[id] = nil
+    for _, definition in ipairs(definitions or {}) do
+        if type(definition) == 'table' and type(definition.id) == 'string' then
+            incoming[definition.id] = definition
         end
     end
 
+    for id in pairs(live) do
+        if not incoming[id] then removeBusiness(id) end
+    end
+
     for id, definition in pairs(incoming) do
-        -- Rebuild only what actually changed. A player standing inside a
-        -- business whose neighbour was edited should not have their own tills
-        -- flicker out and back. `rev` is the server's own fingerprint of the
-        -- definition -- comparing encoded tables here would not work, since
-        -- json.encode gives no key-order guarantee.
-        local previous = Client.definitions[id]
-        if not previous or previous.rev ~= definition.rev then
-            if live[id] then Business.destroy(live[id]) end
-            Client.definitions[id] = definition
-            live[id] = Business.create(definition)
-        end
+        applyBusiness(definition)
     end
 
     Creator.refresh()
 end
 
+Kora.callback.register('kora_jobcreator:client:useableProgress', function(item, settings)
+    exports.kora_inventory:closeInventory()
+    return Client.playProgress(settings, ('Using %s'):format(Client.itemLabel(item)))
+end)
+
+RegisterNetEvent('kora_jobcreator:client:useableVitals', function(health, armor)
+    if source ~= 65535 then return end
+    local ped = PlayerPedId()
+    if IsEntityDead(ped) then return end
+    local metadata = exports.kora_core:getPlayerData({ 'metadata' })
+    if metadata and (metadata.isdead or metadata.inlaststand) then return end
+
+    if health then
+        SetEntityHealth(ped, math.max(0, math.min(GetEntityMaxHealth(ped), GetEntityHealth(ped) + health)))
+    end
+    if armor then
+        SetPedArmour(ped, math.max(0, math.min(100, GetPedArmour(ped) + armor)))
+    end
+end)
+
 RegisterNetEvent('kora_jobcreator:client:sync', apply)
+
+RegisterNetEvent('kora_jobcreator:client:business', function(id, definition)
+    if type(id) ~= 'string' then return end
+    if definition then applyBusiness(definition) else removeBusiness(id) end
+    Creator.refresh()
+end)
 
 RegisterNetEvent('kora_jobcreator:client:staff', function(counts)
     Client.staff = type(counts) == 'table' and counts or {}
@@ -106,7 +147,10 @@ local function hydrate()
     if type(data) == 'table' then
         Creator.setAdmin(data.admin)
         Client.staff = data.staff or {}
-        apply(data.businesses)
+        if data.ready then
+            local definitions = Kora.state.awaitGlobal('kora_jobcreator', 5000, 100)
+            apply(type(definitions) == 'table' and definitions or data.businesses)
+        end
     end
     hydrating = false
     return type(data) == 'table' and data.ready == true

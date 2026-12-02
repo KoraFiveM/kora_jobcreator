@@ -10,7 +10,9 @@
 
 KoraJobCreator = KoraJobCreator or {}
 
+local S = KoraJobCreator.schema
 local State = KoraJobCreator.state
+local Functions = KoraJobCreator.functions
 local Pos = KoraJobCreator.pos
 local Crafting = KoraJobCreator.crafting
 
@@ -19,31 +21,12 @@ KoraJobCreator.register = Register
 
 ---@type table<string, table> item name -> current business/module binding
 local useables = {}
+local nextPackage = 0
 
 ---@type table<string, table> stash id -> { businessId, module }
 local stashes = {}
 
 local handlers = {}
-
-local function addBoundary(record, module)
-    local coords, distance = State.moduleBoundary(module)
-    for _, point in ipairs(coords) do
-        local duplicate = false
-        for _, existing in ipairs(record.coords) do
-            if existing.x == point.x and existing.y == point.y and existing.z == point.z then
-                existing.distance = math.max(existing.distance or 0, distance)
-                duplicate = true
-                break
-            end
-        end
-        if not duplicate then
-            record.coords[#record.coords + 1] = {
-                x = point.x, y = point.y, z = point.z, w = point.w, distance = distance,
-            }
-        end
-    end
-    record.distance = math.max(record.distance or 0, distance)
-end
 
 handlers.Stash = function(business, module)
     local record = stashes[module.id]
@@ -58,7 +41,7 @@ handlers.Stash = function(business, module)
     elseif record.module.public ~= module.public then
         Kora.logging.warn('register.stash_access_conflict', 'Stash id has conflicting access across modules', { stashId = module.id })
     end
-    addBoundary(record, module)
+    Functions.addBoundary(record, module)
     exports.kora_inventory:RegisterStash(module.id, record.module.label or business.label,
         record.module.slots, record.module.weight, false,
         record.module.public and nil or { [business.job] = 0 }, record.coords, record.distance)
@@ -69,24 +52,46 @@ handlers.POS = Pos.register
 handlers.UseableItem = function(business, module)
     -- A use handler is global to an item name, so binding the same item twice
     -- would leave the second registration shadowing the first with no warning.
-    local binding = useables[module.item]
-    if binding and binding.business then
+    local item = module.item
+    local binding = useables[item]
+    local registered = exports.kora_inventory:getUseable(item)
+    if (binding and binding.business) or (registered and registered.resource ~= GetCurrentResourceName()) then
         Kora.logging.warn('register.item_handler_exists', 'Item already has a use handler; it will not be rebound', { item = module.item, businessId = business.id })
         return
     end
-    if binding then
-        binding.business, binding.module = business, module
+    if S.isSalesUseable(module) and not S.sellsItem(business, item) then
+        Kora.logging.warn('register.useable_not_for_sale', 'Useable item is missing from Sales Items', {
+            item = item, businessId = business.id,
+        })
         return
     end
-    binding = { business = business, module = module }
-    useables[module.item] = binding
-    Crafting.registerUseable(business, module, binding)
+
+    binding = binding or {}
+    if module.useType == 'package' then
+        if not binding.packageId then
+            nextPackage = nextPackage + 1
+            binding.packageId = ('kora_jobcreator.package.%d'):format(nextPackage)
+        end
+        local ok, err = exports.kora_inventory:RegisterCraftRecipe(binding.packageId, {
+            label = module.label,
+            ingredients = { { item = item, amount = 1 } },
+            outputs = module.contents,
+        })
+        if not ok then error(err or 'Could not register package contents.', 0) end
+    end
+
+    if not registered or not useables[item] then Crafting.registerUseable(business, module, binding) end
+    binding.business, binding.module = business, module
+    useables[item] = binding
 end
 
 ---@param business table
 function Register.removeBusiness(business)
     for _, binding in pairs(useables) do
         if binding.business and binding.business.id == business.id then
+            if binding.module.useType == 'package' then
+                exports.kora_inventory:RemoveCraftRecipe(binding.packageId)
+            end
             binding.business, binding.module = nil, nil
         end
     end

@@ -41,6 +41,7 @@ server.Kora = {
 server.KoraJobCreator = {
     register = { business = noop, removeBusiness = noop }, staff = { counts = function() return {} end },
     logs = { record = noop, recent = function() return {} end },
+    pos = { newSalePriceStatement = function() end },
 }
 server.exports = setmetatable({ kora_core = {
     getPlayerData = function(_, src) return players[src] end,
@@ -53,7 +54,8 @@ end
 local function load(path, env) assert(loadfile(path, 't', env))() end
 load('../kora_lib/modules/util/shared.lua', server)
 load('config.lua', server); load('shared/schema.lua', server)
-load(resource .. '/server/state.lua', server); load(resource .. '/server/admin.lua', server)
+load(resource .. '/server/state.lua', server); load(resource .. '/server/recipes.lua', server)
+load(resource .. '/server/admin.lua', server)
 local State = server.KoraJobCreator.state
 State.ready = true
 local function call(src, name, ...) return assert(callbacks['kora_jobcreator:server:' .. name], 'missing callback ' .. name).handler(src, ...) end
@@ -96,7 +98,7 @@ client.CreateThread = function(callback) callback() end
 client.Kora = {
     blips = server.Kora.blips, shared = server.Kora.shared,
     callback = { trigger = function(name, ...) return assert(callbacks[name], 'missing callback ' .. name).handler(currentClient, ...) end },
-    notify = { send = function(value) notifications[#notifications + 1] = value end },
+    bridge = { sendNotify = function(value) notifications[#notifications + 1] = value end },
     nui = { isAppOpen = function() return false end, registerApp = function(value) app = value end, openApp = noop,
         openInputDialog = function(fields)
             dialogCount = dialogCount + 1

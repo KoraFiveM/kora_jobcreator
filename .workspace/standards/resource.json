@@ -3,31 +3,35 @@
   "standardsRevision": "2026-11-12.2",
   "realms": {
     "client": [
+      "client/blip_sprites.lua",
       "client/business.lua",
       "client/creator.lua",
+      "client/functions.lua",
       "client/main.lua",
       "client/payment.lua",
       "client/state.lua"
     ],
     "server": [
-      "server/kora_versioncheck.lua",
       "server/admin.lua",
       "server/config.lua",
       "server/crafting.lua",
+      "server/functions.lua",
+      "server/kora_versioncheck.lua",
       "server/logs.lua",
       "server/main.lua",
       "server/payment.lua",
       "server/pos.lua",
+      "server/recipes.lua",
       "server/register.lua",
       "server/staff.lua",
       "server/state.lua",
+      "server/stores.lua",
       "server/tables.lua"
     ],
     "shared": [
       "config.lua",
       "shared/businesses/burgershot.lua",
       "shared/config_registration.lua",
-      "shared/recipes/burgershot.lua",
       "shared/schema.lua",
       "shared/shopitems/burgershot.lua"
     ],
@@ -37,10 +41,12 @@
     "test": [
       ".workspace/test/harness.lua",
       ".workspace/test/kora_test_path.lua",
+      ".workspace/test/no_raw_print.lua",
       ".workspace/test/smoke/access.lua",
       ".workspace/test/smoke/client.lua",
       ".workspace/test/smoke/contract.lua",
       ".workspace/test/smoke/crafting.lua",
+      ".workspace/test/smoke/logging.lua",
       ".workspace/test/smoke/pos.lua",
       ".workspace/test/smoke/schema.lua",
       ".workspace/test/smoke/security.lua",
@@ -48,7 +54,8 @@
       ".workspace/test/smoke/seeds.lua",
       ".workspace/test/smoke/useables.lua",
       ".workspace/test/smoke/webhook_fallback.lua",
-      ".workspace/test/smoke/webhook_privacy.lua"
+      ".workspace/test/smoke/webhook_privacy.lua",
+      ".workspace/test/smoke/workspace.lua"
     ]
   },
   "exclude": [
@@ -73,5 +80,5 @@
     "modules/lookup/data/*"
   ],
   "project": "Kora Framework",
-  "copyright": "Copyright © 2026 Kora Framework"
+  "copyright": "Copyright \u00a9 2026 Kora Framework"
 }

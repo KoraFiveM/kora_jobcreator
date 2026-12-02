@@ -185,7 +185,7 @@ Lets another resource append a row to a business's activity log/webhook feed as 
 | `businessId` | string |  |
 | `category` | string | Free-form, truncated to 32 characters; `admin` is used when omitted or not a string. |
 | `message` | string |  |
-| `amount?` | number |  |
+| `amount?` | number | Rounded down to a whole number when logged. |
 
 **Returns**
 
@@ -214,7 +214,7 @@ Writes the row and, if a webhook is configured for this business's job (or `Conf
 | `getBusiness(id)` | A deep copy of one business (also includes `rev` and a `rejected` list of modules that failed validation), or `nil`. |
 | `getBusinessesByJob(job)` | Sorted array of business ids whose `job` equals the argument. |
 | `getStaffCounts()` | Table of business id to number of verified on-duty staff inside. |
-| `recordBusinessLog(businessId, category, message, amount)` | `true`, or `false` and `'unknown business'`. `category` is truncated to 32 characters (non-strings become `admin`); `amount` is optional. Writes the log row, the `Kora.logging` event and any webhooks. |
+| `recordBusinessLog(businessId, category, message, amount)` | `true`, or `false` and `'unknown business'`. `category` is truncated to 32 characters (non-strings become `admin`); `amount` is optional and rounded down to a whole number. Writes the log row, the `Kora.logging` event and any webhooks. |
 
 ```lua
 local ids = exports.kora_jobcreator:getBusinessesByJob('burgershot')
@@ -231,3 +231,9 @@ exports.kora_jobcreator:recordBusinessLog('burgershot', 'admin', 'Audit note', n
 ### Limits and related APIs
 
 `getBusinesses` (server) includes webhook URLs and must never be relayed to a client as-is; use the client export or the replicated `kora_jobcreator:client:sync` data for anything client-facing.
+
+## Customer checkout
+
+The customer Appshell uses the server callbacks documented in [Point of sale and stashes](./pos-stash.md). Checkout uses kora_core's `transaction` for payment and item delivery and kora_inventory's `GetShopItems` and `SetShopItems` for the shelf.
+
+Boss price editing also uses the [till price callbacks](./pos-stash.md). The **Open boss menu** till option calls `Kora.bridge.openBossMenu()`.

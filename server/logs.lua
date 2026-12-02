@@ -58,6 +58,7 @@ KoraJobCreator.actor = actor
 function Logs.record(business, entry)
     local citizenid, name = actor(entry.src)
     local message = tostring(entry.message):sub(1, 512)
+    local amount = entry.amount and math.tointeger(math.floor(entry.amount)) or nil
 
     -- insertAsync, not enqueue: kora_sql's write queue coalesces by primary key,
     -- and an append-only AUTO_INCREMENT log has no key to coalesce on -- every
@@ -65,11 +66,11 @@ function Logs.record(business, entry)
     Kora.sql.insertAsync([[INSERT INTO `kora_jobcreator_logs` (`business`,`category`,`message`,`citizenid`,`amount`)
         VALUES (?,?,?,?,?)]], {
         business.id, entry.category, message, citizenid,
-        entry.amount and math.floor(entry.amount) or nil,
+        amount,
     }, function() end)
 
     Kora.logging.event('kora_jobcreator:' .. entry.category, entry.src, {
-        business = business.id, job = business.job, message = message, amount = entry.amount,
+        business = business.id, job = business.job, message = message, amount = amount,
     })
 
     local urls = webhooksFor(business, entry.webhook)

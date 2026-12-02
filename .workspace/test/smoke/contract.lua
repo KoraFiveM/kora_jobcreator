@@ -41,10 +41,9 @@ H.ok(manifest:find("'server/config.lua'", 1, true), 'server-only config is loade
 H.nope(read('config.lua'):find('webhooks', 1, true), 'shared config contains no webhook settings')
 H.ok(read('server/config.lua'):find('Config.webhooks', 1, true), 'webhook settings live in server config')
 
--- Config must load before anything that writes into it, or `Config.recipes`
--- is nil at the moment a recipe file tries to append to it.
+-- Config must load before files that append seed businesses and shop lists.
 local configAt = manifest:find("'config.lua'", 1, true)
-for _, path in ipairs({ 'shared/schema.lua', 'shared/recipes/%*%.lua', 'shared/businesses/%*%.lua' }) do
+for _, path in ipairs({ 'shared/schema.lua', 'shared/shopitems/%*%.lua', 'shared/businesses/%*%.lua' }) do
     local at = manifest:find(("'%s'"):format(path))
     H.ok(at and at > configAt, ('%s loads after config'):format(path))
 end
@@ -79,41 +78,41 @@ for _, name in ipairs({ 'getBusinesses', 'openBusinessMenu' }) do
     H.ok(client:find(("exports('%s'"):format(name), 1, true), ('client export %s'):format(name))
 end
 
--- kora_bossmenu is optional at runtime, but every method invoked through its
--- dynamic export proxy must still exist in the corresponding realm. Read the
--- sibling source so a provider rename fails this consumer's suite immediately.
+-- Keep the boss UI separate from the banking exports used for payouts.
 local bossMenuClient = read('../kora_bossmenu/client/main.lua')
 local bossMenuServer = read('../kora_bossmenu/server/main.lua')
 for _, name in ipairs({ 'openBossMenu' }) do
-    H.ok(client:find(('bossMenu:%s('):format(name), 1, true), ('client calls kora_bossmenu:%s'):format(name))
+    H.ok(client:find(('Kora.bridge.%s('):format(name), 1, true), ('client calls bridge %s'):format(name))
     H.ok(bossMenuClient:find(("exports('%s'"):format(name), 1, true),
         ('kora_bossmenu declares client export %s'):format(name))
 end
-for _, name in ipairs({ 'addBusinessMoney', 'removeBusinessMoney', 'getBusinessBalance' }) do
-    H.ok(server:find(('bossMenu:%s('):format(name), 1, true), ('server calls kora_bossmenu:%s'):format(name))
+local businessBridge = {
+    addBusinessMoney = 'addSocietyMoney',
+    removeBusinessMoney = 'removeSocietyMoney',
+    getBusinessBalance = 'getSocietyAccountBalance',
+}
+for name, adapter in pairs(businessBridge) do
+    H.ok(server:find(('Kora.bridge.%s('):format(adapter), 1, true), ('server calls bridge %s'):format(adapter))
     H.ok(bossMenuServer:find(("exports('%s'"):format(name), 1, true),
         ('kora_bossmenu declares server export %s'):format(name))
 end
-H.ok(client:find('---@type KoraBossMenuClientExports', 1, true), 'client boss-menu proxy has a LuaLS contract')
 H.ok(server:find('---@type KoraBossMenuLedgerExports', 1, true), 'ledger proxy has a LuaLS contract')
 H.ok(server:find('---@type KoraBossMenuBalanceExports', 1, true), 'balance proxy has a LuaLS contract')
 
---
--- Every optional dependency must be probed before use: this resource has to
--- start on a server that runs neither a boss menu nor a dispatch system.
-for _, resource in ipairs({ 'kora_bossmenu', 'kora_dispatch' }) do
+for _, resource in ipairs({ 'kora_banking', 'kora_dispatch' }) do
     H.nope(manifest:find(("dependency '%s'"):format(resource), 1, true), resource .. ' is optional')
     H.ok(server:find(("GetResourceState('%s')"):format(resource), 1, true),
         ('%s is probed before it is called'):format(resource))
 end
 
+--
 -- Shop stock lives in kora_inventory, not in a second table here: two records of
 -- the same shelf is exactly the bug this design exists to avoid.
 H.ok(server:find('GetShopItems', 1, true) and server:find('SetShopItems', 1, true),
     'shop stock is read and written through kora_inventory')
 local tables = {}
 for name in read('server/tables.lua'):gmatch("name = '(kora_jobcreator[%w_]*)',\n        collate") do tables[#tables + 1] = name end
-H.equal(#tables, 4, 'the schema declares exactly the four tables this resource owns')
+H.equal(#tables, 6, 'the schema declares the six tables this resource owns')
 for _, name in ipairs(tables) do
     H.nope(name:find('stock', 1, true), ('%s is not a second record of the shelf'):format(name))
 end

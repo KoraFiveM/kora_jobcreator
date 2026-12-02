@@ -17,6 +17,7 @@ local S = {}
 KoraJobCreator.schema = S
 
 local MAX_POLY_POINTS = 64
+local MAX_ZONE_LOCATIONS = 16
 local MAX_ENTITY_COORDS = 32
 local BLIP_CATEGORY_IDS = Kora.blips.getCategoryIds()
 
@@ -86,21 +87,36 @@ end
 ---  `model` -- a spawned or existing entity only
 ---  `any`   -- a target zone or a target entity, the builder picks
 ---
----`startup` modules are created as soon as a business is known. Everything else
----is created lazily when the player enters the business's Zone, and torn down
----again on exit -- a server with fifty businesses should not hold fifty tills'
----worth of targets and props in memory at once. A business with no Zone module
----has nothing to trigger that, so all of its modules are treated as startup.
+---`startup` modules are created as soon as a business is known. Entity-anchored
+---modules and locations are also created at startup, and persist across Zone exits.
+---Zone-only modules are created when the player enters the business's Zone and
+---torn down on exit. Without a Zone module, all modules are startup modules.
 S.moduleTypes = {
-    { type = 'Zone',         label = 'Zone (business perimeter)', interaction = 'zone',  startup = true },
+    { type = 'Zone',         label = 'Business zones',             interaction = 'zone',  startup = true, unique = true },
     { type = 'Blip',         label = 'Map blip',                  interaction = 'none',  startup = true },
     { type = 'StaticEntity', label = 'Static prop / ped',         interaction = 'model' },
     { type = 'BossMenu',     label = 'Boss menu',                 interaction = 'any' },
     { type = 'POS',          label = 'Point of sale (till)',      interaction = 'any' },
     { type = 'Stash',        label = 'Stash',                     interaction = 'any' },
-    { type = 'Crafting',     label = 'Crafting bench',            interaction = 'any' },
+    -- A crafter either owns one anchor (the original single bench) or a list
+    -- of categories that each carry their own locations, so the anchor is
+    -- optional and the payload validator decides which shape it is.
+    { type = 'Crafting',     label = 'Crafting bench',            interaction = 'any',   optionalAnchor = true },
     { type = 'UseableItem',  label = 'Useable item',              interaction = 'none',  serverOnly = true },
+    -- Business-wide catalogue: the items staff may sell and the employee
+    -- pickup stores. One per business; built from its own console pages, so
+    -- it is hidden from the generic "Add module" picker.
+    { type = 'SalesItems',   label = 'Sales items and stores',    interaction = 'none',  managed = true, unique = true },
 }
+
+S.MAX_SALES_ITEMS = 200
+S.MAX_CATEGORIES = 32
+S.MAX_CATEGORY_LOCATIONS = 16
+S.MAX_CATEGORY_RECIPES = 100
+S.MAX_STORE_ITEMS = 100
+S.MAX_RECIPE_ENTRIES = 16
+-- Inventory use and client callbacks share a 30-second timeout by default.
+S.MAX_USEABLE_TIME = 20000
 
 S.moduleType = {}
 for _, entry in ipairs(S.moduleTypes) do S.moduleType[entry.type] = entry end
@@ -157,8 +173,11 @@ end
 
 ---Validates whatever world anchor a module carries and copies it onto `out`.
 ---@return boolean ok, string|nil err
-local function normaliseAnchor(mod, out, allowed)
+local function normaliseAnchor(mod, out, allowed, optional)
     if allowed == 'none' then return true end
+
+    -- Business perimeters use an array of independently drawn polygons.
+    if allowed == 'zone' and mod.moduleType == 'Zone' and mod.zones ~= nil then return true end
 
     local zoneType = str(mod.zoneType, 16)
     zoneType = zoneType and zoneType:lower() or nil
@@ -196,9 +215,100 @@ local function normaliseAnchor(mod, out, allowed)
         return true
     end
 
+    if optional then return true end
     if allowed == 'zone' then return false, 'this module needs a zone anchor' end
     if allowed == 'model' then return false, 'this module needs an entity anchor' end
     return false, 'this module needs a zone or entity anchor'
+end
+
+---An item name as kora_core stores it.
+---@param value any
+---@return string|nil
+local function itemName(value)
+    local name = str(value, 64)
+    return name and name:lower() or nil
+end
+S.itemName = itemName
+
+---A placed category/store target: an entity point, box zone or polygon zone.
+---@param raw any
+---@return table|nil
+local function location(raw)
+    if type(raw) == 'table' and raw.zoneType then
+        local zoneType = str(raw.zoneType, 16)
+        zoneType = zoneType and zoneType:lower()
+        if zoneType ~= 'box' and zoneType ~= 'poly' then return nil end
+
+        local point = S.coords(raw.coords)
+        local out = { zoneType = zoneType }
+        if zoneType == 'box' then
+            local size = type(raw.size) == 'table' and raw.size or nil
+            local x = size and num(size.x or size[1], 0.05, 200.0)
+            local y = size and num(size.y or size[2], 0.05, 200.0)
+            local z = size and num(size.z or size[3], 0.05, 200.0)
+            if not point or not x or not y or not z then return nil end
+            out.coords, out.size = point, { x = x, y = y, z = z }
+            out.rotation = num(raw.rotation) or 0.0
+            return out
+        end
+
+        if type(raw.points) ~= 'table' then return nil end
+        out.points = {}
+        local x, y, z = 0.0, 0.0, 0.0
+        for _, rawPoint in ipairs(raw.points) do
+            local vertex = S.coords(rawPoint)
+            if not vertex then return nil end
+            out.points[#out.points + 1] = { x = vertex.x, y = vertex.y, z = vertex.z }
+            x, y, z = x + vertex.x, y + vertex.y, z + vertex.z
+            if #out.points > MAX_POLY_POINTS then return nil end
+        end
+        if #out.points < 3 then return nil end
+        point = point or { x = x / #out.points, y = y / #out.points, z = z / #out.points, w = 0.0 }
+        out.coords = point
+        out.thickness = num(raw.thickness, 0.1, 100.0) or 4.0
+        return out
+    end
+
+    local point = S.coords(raw)
+    if not point then return nil end
+    local model = type(raw) == 'table' and str(raw.model, 64) or nil
+    if model then
+        point.model = model
+        point.spawn = bool(raw.spawn)
+    end
+    return point
+end
+
+---@param raw any
+---@return table[]|nil locations, string|nil err
+local function locations(raw)
+    local out = {}
+    if raw == nil then return out end
+    if type(raw) ~= 'table' then return nil, 'locations must be a list' end
+    for _, entry in ipairs(raw) do
+        local point = location(entry)
+        if not point then return nil, 'a location is malformed' end
+        out[#out + 1] = point
+        if #out > S.MAX_CATEGORY_LOCATIONS then return nil, 'too many locations in one category' end
+    end
+    return out
+end
+
+---Category ids are derived from labels and must be unique inside one list.
+---@param raw any
+---@param seen table<string, true>
+---@return string|nil id, string|nil label
+local function categoryIdentity(raw, seen)
+    local label = str(raw.label, 64)
+    local id = S.slug(raw.id) or S.slug(label)
+    if not id then return nil end
+    local base, suffix = id, 2
+    while seen[id] do
+        id = ('%s_%d'):format(base:sub(1, 60), suffix)
+        suffix = suffix + 1
+    end
+    seen[id] = true
+    return id, label or id
 end
 
 ---@param raw any
@@ -226,6 +336,77 @@ end
 local payloads = {}
 
 payloads.Zone = function(mod, out)
+    local rawZones = mod.zones
+    if rawZones == nil and mod.zoneType then
+        local legacyType = tostring(mod.zoneType):lower()
+        if legacyType == 'sphere' or legacyType == 'box' then
+            local center = S.coords(mod.coords)
+            if not center then return false, 'a legacy business zone needs coords' end
+            local points, thickness
+            if legacyType == 'sphere' then
+                local radius = num(mod.radius, 0.1, 100.0) or 1.5
+                points, thickness = {}, math.min(radius * 2, 100.0)
+                for index = 1, 24 do
+                    local angle = (index - 1) * (math.pi * 2 / 24)
+                    points[index] = { x = center.x + math.cos(angle) * radius,
+                        y = center.y + math.sin(angle) * radius, z = center.z - thickness / 2 }
+                end
+            else
+                local size = type(mod.size) == 'table' and mod.size or {}
+                local width = num(size.x or size[1], 0.05, 200.0)
+                local length = num(size.y or size[2], 0.05, 200.0)
+                local height = num(size.z or size[3], 0.05, 200.0)
+                if not width or not length or not height then return false, 'a legacy box business zone needs a size' end
+                local rotation = math.rad(num(mod.rotation) or 0.0)
+                local cosRotation, sinRotation = math.cos(rotation), math.sin(rotation)
+                points, thickness = {}, math.min(height, 100.0)
+                for _, corner in ipairs({
+                    { x = -width / 2, y = -length / 2 }, { x = width / 2, y = -length / 2 },
+                    { x = width / 2, y = length / 2 }, { x = -width / 2, y = length / 2 },
+                }) do
+                    points[#points + 1] = {
+                        x = center.x + corner.x * cosRotation - corner.y * sinRotation,
+                        y = center.y + corner.x * sinRotation + corner.y * cosRotation,
+                        z = center.z - thickness / 2,
+                    }
+                end
+            end
+            rawZones = { { zoneType = 'poly', coords = center, points = points, thickness = thickness } }
+        else
+            rawZones = { mod }
+        end
+    end
+    if type(rawZones) ~= 'table' then return false, 'a business Zone needs a list of polygon zones' end
+
+    out.zones = {}
+    for _, rawZone in ipairs(rawZones) do
+        if type(rawZone) ~= 'table' then return false, 'a polygon zone is malformed' end
+        local zoneType = str(rawZone.zoneType, 16)
+        if zoneType and zoneType:lower() ~= 'poly' then return false, 'business Zone entries must be poly zones' end
+        if type(rawZone.points) ~= 'table' then return false, 'a polygon zone needs points' end
+
+        local center = S.coords(rawZone.coords)
+        if not center then
+            local x, y, z, count = 0.0, 0.0, 0.0, 0
+            for _, rawPoint in ipairs(rawZone.points) do
+                local point = S.coords(rawPoint)
+                if not point then return false, 'a polygon point is malformed' end
+                x, y, z, count = x + point.x, y + point.y, z + point.z, count + 1
+            end
+            if count > 0 then center = { x = x / count, y = y / count, z = z / count, w = 0.0 } end
+        end
+        if not center then return false, 'a polygon zone needs at least 3 points' end
+
+        local zone = { zoneType = 'poly', coords = center }
+        local ok, err = zoneValidators.poly(rawZone, zone)
+        if not ok then return false, err end
+        out.zones[#out.zones + 1] = zone
+        if #out.zones > MAX_ZONE_LOCATIONS then return false, 'too many business polygon zones' end
+    end
+    if #out.zones == 0 then return false, 'a business Zone needs at least one polygon' end
+
+    -- Drop the old single-anchor representation after converting it to `zones`.
+    out.zoneType, out.coords, out.points, out.thickness, out.size, out.rotation, out.radius = nil, nil, nil, nil, nil, nil, nil
     -- `controlDuty` defaults ON: a perimeter that does not clock you in is the
     -- unusual case, not the common one.
     out.controlDuty = mod.controlDuty ~= false
@@ -236,8 +417,8 @@ payloads.Blip = function(mod, out)
     local coords = S.coords(mod.coords)
     if not coords then return false, 'a blip needs coords' end
     out.coords = coords
-    out.sprite = int(mod.sprite, 0, 900) or 1
-    out.color = int(mod.color, 0, 90) or 1
+    out.sprite = int(mod.sprite, 0, 965) or 1
+    out.color = int(mod.color, 0, 85) or 1
     out.scale = num(mod.scale, 0.1, 3.0) or 0.7
     out.display = int(mod.display, 0, 11) or 4
     out.shortRange = mod.shortRange ~= false
@@ -292,22 +473,205 @@ payloads.POS = function(mod, out)
     out.shopSlots = int(mod.shopSlots, 1, 500) or (Config and Config.pos and Config.pos.shopSlots) or 50
     out.stockSlots = int(mod.stockSlots, 1, 500) or (Config and Config.pos and Config.pos.stockSlots) or 50
     out.webhook = str(mod.webhook, 512)
+    -- A closed shop is the self-service customer shelf (restock + browse). A
+    -- normal till is staffed: employees take itemized payments at it.
+    out.closedShop = bool(mod.closedShop)
     return true
+end
+
+---@param raw any
+---@return string[]|nil ids, string|nil err
+local function recipeRefs(raw, max)
+    local out, seen = {}, {}
+    if raw == nil then return out end
+    if type(raw) ~= 'table' then return nil, 'recipes must be a list of recipe ids' end
+    for _, entry in ipairs(raw) do
+        local id = type(entry) == 'number' and tostring(math.floor(entry)) or str(entry, 64)
+        if not id then return nil, 'a recipe reference is malformed' end
+        if not seen[id] then
+            seen[id] = true
+            out[#out + 1] = id
+            if #out > max then return nil, 'too many recipes in one category' end
+        end
+    end
+    return out
 end
 
 payloads.Crafting = function(mod, out)
-    if type(mod.recipes) ~= 'table' then return false, 'a crafting bench needs recipes' end
-    out.recipes = {}
-    for _, entry in ipairs(mod.recipes) do
-        local name = str(entry, 64)
-        if not name then return false, 'a recipe reference is malformed' end
-        out.recipes[#out.recipes + 1] = name
+    -- The original shape: one anchored bench offering a flat recipe list.
+    if out.zoneType or out.model then
+        local recipes, err = recipeRefs(mod.recipes, S.MAX_CATEGORY_RECIPES)
+        if not recipes then return false, err end
+        if #recipes == 0 then return false, 'a crafting bench needs at least one recipe' end
+        out.recipes = recipes
+        return true
     end
-    if #out.recipes == 0 then return false, 'a crafting bench needs at least one recipe' end
+
+    -- The category shape: no anchor of its own, every category (Drinks, Prep,
+    -- Grill...) carries its own recipe list and world locations.
+    if mod.crafters ~= nil and type(mod.crafters) ~= 'table' then return false, 'crafter categories must be a list' end
+    out.crafters = {}
+    local seen = {}
+    for _, raw in ipairs(mod.crafters or {}) do
+        if type(raw) ~= 'table' then return false, 'a crafter category is malformed' end
+        local id, label = categoryIdentity(raw, seen)
+        if not id then return false, 'a crafter category needs a name' end
+        local recipes, recipeErr = recipeRefs(raw.recipes, S.MAX_CATEGORY_RECIPES)
+        if not recipes then return false, recipeErr end
+        local points, pointErr = locations(raw.locations)
+        if not points then return false, pointErr end
+        out.crafters[#out.crafters + 1] = { id = id, label = label, recipes = recipes, locations = points }
+        if #out.crafters > S.MAX_CATEGORIES then return false, 'too many crafter categories' end
+    end
     return true
 end
 
-local useTypes = { reward = true, recipe = true }
+local payFrom = { player = true, business = true }
+
+payloads.SalesItems = function(mod, out)
+    out.items = {}
+    local seen = {}
+    if mod.items ~= nil and type(mod.items) ~= 'table' then return false, 'sales items must be a list of item names' end
+    for _, entry in ipairs(mod.items or {}) do
+        local name = itemName(entry)
+        if not name then return false, 'a sales item name is malformed' end
+        if not seen[name] then
+            seen[name] = true
+            out.items[#out.items + 1] = name
+            if #out.items > S.MAX_SALES_ITEMS then return false, 'too many sales items' end
+        end
+    end
+    table.sort(out.items)
+
+    -- Employee pickup stores: priced ingredient lists with unlimited supply.
+    out.stores = {}
+    if mod.stores ~= nil and type(mod.stores) ~= 'table' then return false, 'stores must be a list' end
+    local ids = {}
+    for _, raw in ipairs(mod.stores or {}) do
+        if type(raw) ~= 'table' then return false, 'a store category is malformed' end
+        local id, label = categoryIdentity(raw, ids)
+        if not id then return false, 'a store category needs a name' end
+        local items, itemSeen = {}, {}
+        if raw.items ~= nil and type(raw.items) ~= 'table' then return false, 'store items must be a list' end
+        for _, entry in ipairs(raw.items or {}) do
+            local name = type(entry) == 'table' and itemName(entry.item or entry.name) or nil
+            if not name then return false, 'a store item needs an item name' end
+            local price = int(entry.price, 0, (Config and Config.pos and Config.pos.maxPrice) or 1000000)
+            if not price then return false, ('the price for %s is out of range'):format(name) end
+            if not itemSeen[name] then
+                itemSeen[name] = true
+                items[#items + 1] = { item = name, price = price }
+                if #items > S.MAX_STORE_ITEMS then return false, 'too many items in one store' end
+            end
+        end
+        local points, pointErr = locations(raw.locations)
+        if not points then return false, pointErr end
+        local source = (str(raw.payFrom, 16) or 'player'):lower()
+        if not payFrom[source] then return false, 'a store pays from the player or the business' end
+        out.stores[#out.stores + 1] = { id = id, label = label, items = items, locations = points, payFrom = source }
+        if #out.stores > S.MAX_CATEGORIES then return false, 'too many store categories' end
+    end
+    return true
+end
+
+---@param raw any
+---@return table[]|nil entries, string|nil err
+local function recipeEntries(raw, what)
+    local out = {}
+    if raw == nil then return out end
+    if type(raw) ~= 'table' then return nil, ('%s must be a list'):format(what) end
+    for _, entry in ipairs(raw) do
+        local name = type(entry) == 'table' and itemName(entry.item or entry.name) or nil
+        if not name then return nil, ('a recipe %s entry needs an item'):format(what) end
+        local amount = int(entry.amount or entry.count or 1, 1, 1000)
+        if not amount then return nil, ('the amount of %s must be between 1 and 1000'):format(name) end
+        out[#out + 1] = { item = name, amount = amount }
+        if #out > S.MAX_RECIPE_ENTRIES then return nil, ('too many recipe %s'):format(what) end
+    end
+    return out
+end
+
+local function normaliseAnimation(raw)
+    if type(raw) ~= 'table' then return nil end
+    if raw.type == 'emote' then
+        local name = str(raw.name, 96)
+        if name then return { type = 'emote', name = name } end
+    elseif raw.type == 'animation' then
+        local dict, clip = str(raw.dict, 96), str(raw.clip, 96)
+        if dict and clip then
+            return { type = 'animation', dict = dict, clip = clip, flag = int(raw.flag, 0, 255) or 47 }
+        end
+    end
+end
+
+---Business recipes are stored in SQL and edited in-game, so they get the same
+---treatment as a module: one validator, run before anything is written.
+---@param raw any
+---@return table|nil recipe, string|nil err
+function S.normaliseRecipe(raw)
+    if type(raw) ~= 'table' then return nil, 'a recipe must be a table' end
+    local label = str(raw.label, 64)
+    if not label then return nil, 'a recipe needs a name' end
+    local ingredients, ingredientErr = recipeEntries(raw.ingredients, 'ingredients')
+    if not ingredients then return nil, ingredientErr end
+    local give, giveErr = recipeEntries(raw.give, 'outputs')
+    if not give then return nil, giveErr end
+    if #give == 0 then return nil, 'a recipe needs at least one output' end
+
+    local recipe = {
+        label = label,
+        ingredients = ingredients,
+        give = give,
+        time = int(raw.time, 0, 600000) or 0,
+        progressLabel = str(raw.progressLabel, 64),
+    }
+    if type(raw.animation) == 'table' then
+        recipe.animation = normaliseAnimation(raw.animation)
+    elseif type(raw.anim) == 'table' then
+        local dict, clip = str(raw.anim.dict, 96), str(raw.anim.clip, 96)
+        if dict and clip then recipe.anim = { dict = dict, clip = clip, flag = int(raw.anim.flag, 0) or 1 } end
+    end
+    for _, field in ipairs({ 'levelRequired', 'xpGained' }) do
+        if type(raw[field]) == 'table' then
+            local list = {}
+            for _, entry in ipairs(raw[field]) do
+                local skill = type(entry) == 'table' and str(entry.skill, 32) or nil
+                local value = skill and int(field == 'levelRequired' and entry.level or entry.xp, 0, 100000) or nil
+                if skill and value then
+                    list[#list + 1] = field == 'levelRequired' and { skill = skill, level = value } or { skill = skill, xp = value }
+                end
+            end
+            if #list > 0 then recipe[field] = list end
+        end
+    end
+    return recipe
+end
+
+S.useableStatuses = {
+    { id = 'health', label = 'Health' },
+    { id = 'hunger', label = 'Food (hunger)' },
+    { id = 'armor', label = 'Armor' },
+    { id = 'thirst', label = 'Thirst' },
+    { id = 'stress', label = 'Stress' },
+}
+
+local useTypes = { reward = true, recipe = true, status = true, package = true }
+
+function S.isSalesUseable(module)
+    return module.moduleType == 'UseableItem' and (module.useType == 'status' or module.useType == 'package')
+end
+
+function S.sellsItem(business, item)
+    for _, module in ipairs(business.modules) do
+        if module.moduleType == 'SalesItems' then
+            for _, name in ipairs(module.items) do
+                if name == item then return true end
+            end
+            return false
+        end
+    end
+    return false
+end
 
 payloads.UseableItem = function(mod, out)
     local item = str(mod.item, 64)
@@ -315,7 +679,53 @@ payloads.UseableItem = function(mod, out)
     out.item = item:lower()
     out.consume = int(mod.consume, 0, 100) or 1
     out.useType = (str(mod.useType, 16) or 'reward'):lower()
-    if not useTypes[out.useType] then return false, 'useType must be reward or recipe' end
+    if not useTypes[out.useType] then return false, 'useType must be status, package, reward or recipe' end
+
+    if S.isSalesUseable(out) then
+        local time = num(mod.time == nil and 0 or mod.time, 0, S.MAX_USEABLE_TIME)
+        if not time or time % 1 ~= 0 then
+            return false, ('Progress duration must be a whole number from 0 to %d ms.'):format(S.MAX_USEABLE_TIME)
+        end
+        out.time = math.floor(time)
+        out.progressLabel = str(mod.progressLabel, 64)
+        out.animation = normaliseAnimation(mod.animation)
+        if mod.animation ~= nil and not out.animation then return false, 'Enter an emote name or animation dictionary and clip.' end
+        if (out.useType == 'status' and mod.contents ~= nil) or (out.useType == 'package' and mod.status ~= nil) then
+            return false, 'Choose either status changes or package contents.'
+        end
+    end
+
+    if out.useType == 'status' then
+        if type(mod.status) ~= 'table' then return false, 'Choose at least one status change.' end
+        out.consume, out.status = 1, {}
+        for _, status in ipairs(S.useableStatuses) do
+            if mod.status[status.id] ~= nil then
+                local value = num(mod.status[status.id], -100, 100)
+                if not value or value % 1 ~= 0 then return false, 'Status changes must be whole numbers from -100 to 100.' end
+                if value ~= 0 then out.status[status.id] = math.floor(value) end
+            end
+        end
+        if not next(out.status) then return false, 'Choose at least one status change.' end
+        return true
+    end
+
+    if out.useType == 'package' then
+        if type(mod.contents) ~= 'table' or #mod.contents == 0 or #mod.contents > S.MAX_RECIPE_ENTRIES then
+            return false, ('A package needs 1 to %d contents.'):format(S.MAX_RECIPE_ENTRIES)
+        end
+        out.consume, out.contents = 1, {}
+        local seen = {}
+        for _, entry in ipairs(mod.contents) do
+            local name = type(entry) == 'table' and itemName(entry.item) or nil
+            local amount = name and num(entry.amount, 1, 1000)
+            if not amount or amount % 1 ~= 0 then return false, 'Each package item needs a whole amount from 1 to 1000.' end
+            if name == out.item then return false, 'A package cannot contain itself.' end
+            if seen[name] then return false, 'Each item can appear once in the package.' end
+            seen[name] = true
+            out.contents[#out.contents + 1] = { item = name, amount = math.floor(amount) }
+        end
+        return #out.contents > 0, 'A package needs at least one item.'
+    end
 
     if out.useType == 'recipe' then
         local recipe = str(mod.recipe, 64)
@@ -356,7 +766,10 @@ function S.normaliseModule(raw)
         distance = num(raw.distance, 0.5, 20.0) or 2.0,
     }
 
-    local ok, err = normaliseAnchor(raw, out, descriptor.interaction)
+    local ok, err = normaliseAnchor(raw, out, descriptor.interaction, descriptor.optionalAnchor)
+    if not ok then return nil, err end
+
+    ok, err = payloads[kind](raw, out)
     if not ok then return nil, err end
 
     local blip = normaliseBlip(raw.blip)
@@ -365,6 +778,7 @@ function S.normaliseModule(raw)
         -- builder did not place one separately.
         if not blip.coords then
             blip.coords = out.zoneType and out.coords or (out.coords and out.coords[1])
+                or (out.zones and out.zones[1] and out.zones[1].coords)
         end
         if blip.coords then
             blip.name = blip.name or out.label
@@ -372,8 +786,6 @@ function S.normaliseModule(raw)
         end
     end
 
-    ok, err = payloads[kind](raw, out)
-    if not ok then return nil, err end
     return out
 end
 
@@ -389,8 +801,16 @@ function S.normaliseBusiness(raw)
 
     local business = { id = id, label = label, job = job:lower(), modules = {}, rejected = {} }
     if type(raw.modules) == 'table' then
+        local unique = {}
         for index, rawModule in ipairs(raw.modules) do
             local module, err = S.normaliseModule(rawModule)
+            if module and S.moduleType[module.moduleType].unique then
+                if unique[module.moduleType] then
+                    module, err = nil, ('a business may only have one %s module'):format(module.moduleType)
+                else
+                    unique[module.moduleType] = true
+                end
+            end
             if module then
                 business.modules[#business.modules + 1] = module
             else
@@ -411,11 +831,37 @@ function S.hasPerimeter(business)
     return false
 end
 
+---@param locations table[]?
+---@return boolean
+local function hasModelLocation(locations)
+    for _, location in ipairs(locations or {}) do
+        if type(location.model) == 'string' and location.model ~= '' then return true end
+    end
+    return false
+end
+
+---@param categories table[]?
+---@return boolean
+local function hasModelLocations(categories)
+    for _, category in ipairs(categories or {}) do
+        if hasModelLocation(category.locations) then return true end
+    end
+    return false
+end
+
 ---@param business table
 ---@param module table
 ---@return boolean
 function S.isStartupModule(business, module)
     if not S.hasPerimeter(business) then return true end
+
+    -- Entity anchors must exist and keep their targets even when the player
+    -- leaves the business perimeter. This includes category-owned locations.
+    if module.model or hasModelLocation(module.locations)
+        or hasModelLocations(module.crafters) or hasModelLocations(module.stores) then
+        return true
+    end
+
     local descriptor = S.moduleType[module.moduleType]
     return descriptor ~= nil and descriptor.startup == true
 end

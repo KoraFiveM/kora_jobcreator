@@ -28,7 +28,7 @@ Kora = {
         end,
     },
     callback = { register = function() end },
-    notify = { send = function() end },
+    bridge = { sendNotify = function() end },
 }
 json = { encode = function() return '' end, decode = function() return {} end }
 

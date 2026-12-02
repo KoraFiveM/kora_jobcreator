@@ -79,7 +79,54 @@ end
 ---@return table[] coords, number distance
 function State.moduleBoundary(module)
     local interaction = tonumber(module and module.distance) or 2.0
-    if not module or not module.zoneType then return (module and module.coords) or {}, interaction end
+    if not module then return {}, interaction end
+    if module.moduleType == 'Zone' and type(module.zones) == 'table' then
+        local anchors, extent = {}, 0.0
+        for _, zone in ipairs(module.zones) do
+            local center = zone.coords or {}
+            anchors[#anchors + 1] = center
+            local radius = 0.0
+            for _, vertex in ipairs(zone.points or {}) do
+                local x = (tonumber(vertex.x) or 0) - (tonumber(center.x) or 0)
+                local y = (tonumber(vertex.y) or 0) - (tonumber(center.y) or 0)
+                local z = (tonumber(vertex.z) or 0) - (tonumber(center.z) or 0)
+                radius = math.max(radius, math.sqrt(x * x + y * y + z * z))
+            end
+            extent = math.max(extent, radius + (tonumber(zone.thickness) or 0))
+        end
+        return anchors, interaction + extent
+    end
+    if not module.zoneType then
+        local coords = module.coords or {}
+        local anchors = {}
+        local extent = 0.0
+        -- Store and crafter categories may contain box/poly anchors. Their
+        -- server-side proximity check uses these centers plus a radius large
+        -- enough to cover each drawn shape and its target interaction range.
+        for _, location in ipairs(coords) do
+            if type(location) == 'table' and location.zoneType then
+                local anchor = location.coords or {}
+                anchors[#anchors + 1] = anchor
+                if location.zoneType == 'box' then
+                    local size = location.size or {}
+                    local x, y, z = tonumber(size.x) or 0, tonumber(size.y) or 0, tonumber(size.z) or 0
+                    extent = math.max(extent, math.sqrt(x * x + y * y + z * z) / 2)
+                elseif location.zoneType == 'poly' then
+                    local radius = 0.0
+                    for _, vertex in ipairs(location.points or {}) do
+                        local x = (tonumber(vertex.x) or 0) - (tonumber(anchor.x) or 0)
+                        local y = (tonumber(vertex.y) or 0) - (tonumber(anchor.y) or 0)
+                        local z = (tonumber(vertex.z) or 0) - (tonumber(anchor.z) or 0)
+                        radius = math.max(radius, math.sqrt(x * x + y * y + z * z))
+                    end
+                    extent = math.max(extent, radius + (tonumber(location.thickness) or 0))
+                end
+            else
+                anchors[#anchors + 1] = location
+            end
+        end
+        return anchors, interaction + extent
+    end
 
     local radius = interaction
     if module.zoneType == 'sphere' then
@@ -176,6 +223,25 @@ function State.module(business, index)
     return business.modules[math.floor(index)]
 end
 
+local function snapshotBusiness(business, includePrivate)
+    local modules = business.modules
+    if includePrivate ~= true then
+        modules = {}
+        for index, module in ipairs(business.modules) do
+            local public = {}
+            for key, value in pairs(module) do
+                if key ~= 'webhook' then public[key] = value end
+            end
+            modules[index] = public
+        end
+    end
+
+    return {
+        id = business.id, label = business.label, job = business.job,
+        modules = modules, rev = business.rev,
+    }
+end
+
 ---Definitions as they go over the wire. `rejected` is a server-side diagnostic
 ---and is deliberately not replicated.
 ---@param includePrivate? boolean Only trusted server consumers need module webhooks.
@@ -183,29 +249,111 @@ end
 function State.snapshot(includePrivate)
     local list = {}
     for _, business in pairs(State.businesses) do
-        local modules = business.modules
-        if includePrivate ~= true then
-            modules = {}
-            for index, module in ipairs(business.modules) do
-                local public = {}
-                for key, value in pairs(module) do
-                    if key ~= 'webhook' then public[key] = value end
-                end
-                modules[index] = public
-            end
-        end
-        list[#list + 1] = {
-            id = business.id, label = business.label, job = business.job,
-            modules = modules, rev = business.rev,
-        }
+        list[#list + 1] = snapshotBusiness(business, includePrivate)
     end
     table.sort(list, function(a, b) return a.id < b.id end)
     return list
 end
 
+---@param id string
+---@return table|nil
+function State.snapshotBusiness(id)
+    local business = State.get(id)
+    return business and snapshotBusiness(business) or nil
+end
+
 ---@param target? integer Server id, or nil for everyone.
 function State.broadcast(target)
-    TriggerClientEvent('kora_jobcreator:client:sync', target or -1, State.snapshot())
+    local snapshot = State.snapshot()
+    if target == nil then GlobalState.kora_jobcreator = snapshot end
+    TriggerClientEvent('kora_jobcreator:client:sync', target or -1, snapshot)
+end
+
+---Publish one business edit while retaining a complete GlobalState snapshot for
+---clients that join later. Existing clients receive only the changed business.
+---@param id string
+function State.broadcastBusiness(id)
+    if not State.ready then return end
+    GlobalState.kora_jobcreator = State.snapshot()
+    TriggerClientEvent('kora_jobcreator:client:business', -1, id, State.snapshotBusiness(id))
+end
+
+-- Keep proposed item claims visible while the SQL write is in flight.
+local writing = {}
+
+local function validateUseables(business)
+    local used = {}
+    for _, module in ipairs(business.modules) do
+        if module.moduleType == 'UseableItem' then
+            local item = module.item
+            if used[item] then return false, ('%s already has a useable definition in this business.'):format(item) end
+            used[item] = true
+
+            local existing = exports.kora_inventory:getUseable(item)
+            if existing and existing.resource ~= GetCurrentResourceName() then
+                return false, ('%s already has a use handler from %s.'):format(item, existing.resource)
+            end
+
+            if S.isSalesUseable(module) then
+                if not S.sellsItem(business, item) then
+                    return false, ('Remove the useable behavior for %s before taking it off Sales Items.'):format(item)
+                end
+                if not Kora.shared.get('items', item) then return false, ('Unknown item: %s.'):format(item) end
+                for _, content in ipairs(module.contents or {}) do
+                    if not Kora.shared.get('items', content.item) then
+                        return false, ('Unknown package item: %s.'):format(content.item)
+                    end
+                end
+            end
+        end
+    end
+    if not next(used) then return true end
+
+    for _, definitions in ipairs({ State.businesses, writing }) do
+        for id, other in pairs(definitions) do
+            if id ~= business.id then
+                for _, module in ipairs(other.modules) do
+                    if module.moduleType == 'UseableItem' and used[module.item] then
+                        return false, ('%s already has a useable definition in %s.'):format(module.item, other.label)
+                    end
+                end
+            end
+        end
+    end
+    return true
+end
+
+local function writeBusiness(business)
+    local sql = [[INSERT INTO `kora_jobcreator` (`id`,`label`,`job`,`modules`) VALUES (?,?,?,?)
+        ON DUPLICATE KEY UPDATE `label` = VALUES(`label`), `job` = VALUES(`job`), `modules` = VALUES(`modules`)]]
+    local params = { business.id, business.label, business.job, json.encode(business.modules) }
+    local pos = KoraJobCreator.pos
+    local defaultPrices, items = pos.newSalePriceStatement(business, State.get(business.id))
+    local writeErr
+    if defaultPrices then
+        local saved, err = Kora.sql.transaction({ { sql = sql, params = params }, defaultPrices })
+        if not saved then writeErr = err or true end
+    else
+        local result, err = Kora.sql.execute(sql, params)
+        if result == nil or result == false then writeErr = err or true end
+    end
+    if writeErr then return nil, 'Could not save the business.' end
+    if defaultPrices then pos.cacheDefaultSalePrices(business.id, items) end
+
+    State.businesses[stamp(business).id] = business
+    KoraJobCreator.register.business(business)
+    State.broadcastBusiness(business.id)
+    return business
+end
+
+local function withBusinessWrite(business, write)
+    local id = business.id
+    if writing[id] then return nil, 'This business is already being updated. Try again.' end
+    writing[id] = business
+    local ok, result, err = pcall(write, business)
+    writing[id] = nil
+    if not ok then error(result, 0) end
+    return result, err
 end
 
 ---Validates, writes and publishes one business. The single write path.
@@ -215,23 +363,13 @@ function State.persist(raw)
     local business, err = S.normaliseBusiness(raw)
     if not business then return nil, err end
 
-    local _, writeErr = Kora.sql.execute([[INSERT INTO `kora_jobcreator` (`id`,`label`,`job`,`modules`) VALUES (?,?,?,?)
-        ON DUPLICATE KEY UPDATE `label` = VALUES(`label`), `job` = VALUES(`job`), `modules` = VALUES(`modules`)]], {
-        business.id, business.label, business.job, json.encode(business.modules),
-    })
-    if writeErr then return nil, 'Could not save the business.' end
-
-    State.businesses[stamp(business).id] = business
-    KoraJobCreator.register.business(business)
-    State.broadcast()
-    return business
+    local allowed, useErr = validateUseables(business)
+    if not allowed then return nil, useErr end
+    return withBusinessWrite(business, writeBusiness)
 end
 
----@param id string
----@return boolean ok, string|nil err
-function State.remove(id)
-    local business = State.get(id)
-    if not business then return false, 'Unknown business.' end
+local function deleteBusiness(business)
+    local id = business.id
     local removed = Kora.sql.transaction({
         { sql = 'DELETE FROM `kora_jobcreator` WHERE `id` = ?', params = { id } },
         { sql = 'INSERT IGNORE INTO `kora_jobcreator_deleted` (`id`) VALUES (?)', params = { id } },
@@ -239,8 +377,17 @@ function State.remove(id)
     if not removed then return false, 'Could not delete the business.' end
     KoraJobCreator.register.removeBusiness(business)
     State.businesses[id] = nil
-    State.broadcast()
+    State.broadcastBusiness(id)
     return true
+end
+
+---@param id string
+---@return boolean ok, string|nil err
+function State.remove(id)
+    local business = State.get(id)
+    if not business then return false, 'Unknown business.' end
+    local removed, err = withBusinessWrite(business, deleteBusiness)
+    return removed == true, err
 end
 
 ---Loads every row, seeds any configured business that does not exist yet, and

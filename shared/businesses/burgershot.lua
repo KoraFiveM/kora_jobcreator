@@ -40,9 +40,19 @@ Config.seeds[#Config.seeds + 1] = {
             moduleType = 'Zone',
             label = 'Burger Shot',
             controlDuty = true,
-            zoneType = 'sphere',
-            coords = { x = -1193.0, y = -893.0, z = 13.9 },
-            radius = 22.0,
+            zones = {
+                {
+                    zoneType = 'poly',
+                    coords = { x = -1193.0, y = -893.0, z = 13.9 },
+                    thickness = 8.0,
+                    points = {
+                        { x = -1215.0, y = -915.0, z = 13.9 },
+                        { x = -1171.0, y = -915.0, z = 13.9 },
+                        { x = -1171.0, y = -871.0, z = 13.9 },
+                        { x = -1215.0, y = -871.0, z = 13.9 },
+                    },
+                },
+            },
         },
         {
             moduleType = 'Blip',
@@ -80,13 +90,11 @@ Config.seeds[#Config.seeds + 1] = {
             rotation = 34.0,
         },
         {
-            moduleType = 'Crafting',
-            label = 'Grill',
-            recipes = { 'bs_beef', 'bs_slicedonion', 'bs_slicedpotato', 'bs_burger', 'bs_fries' },
-            zoneType = 'box',
-            coords = { x = -1197.0, y = -900.5, z = 13.9 },
-            size = { x = 2.5, y = 1.2, z = 1.5 },
-            rotation = 34.0,
+            -- What staff may sell through "Take a payment" at the till, and
+            -- what a closed shop would accept when restocked.
+            moduleType = 'SalesItems',
+            label = 'Sales items',
+            items = { 'burger', 'fries', 'water_bottle', 'sprunk' },
         },
         {
             moduleType = 'BossMenu',
