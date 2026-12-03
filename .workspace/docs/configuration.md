@@ -46,6 +46,7 @@ Policy lives in `config.lua` (shared, sent to every client) and `server/config.l
 | --- | --- | --- |
 | `slots` | `50` | Default stash slots. |
 | `weight` | `1000000` | Default stash max weight. |
+| `distance` | `1.0` | Default maximum interaction range in metres. The Appshell can set this per stash; server-side opens use the same range. |
 
 ## Card machine: `Config.payment`
 

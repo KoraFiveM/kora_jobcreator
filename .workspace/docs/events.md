@@ -43,6 +43,8 @@ The resource also registers a `swapItems` hook for legacy intake stash compatibi
 | --- | --- | --- | --- |
 | `kora_jobcreator:server:hydrate` | none | 5 per 10000 | Snapshot, staff counts, admin flag, ready flag. |
 | `kora_jobcreator:server:jobs` | none | 5 per 10000 | Admin: job list for selects. |
+| `kora_jobcreator:server:createdJobs` | none | 5 per 10000 | Admin: list jobs created and persisted by Job Creator. |
+| `kora_jobcreator:server:createJob` | payload | 3 per 30000 | Admin: validate and persist a job and its ordered grades, then register it with `kora_core`. |
 | `kora_jobcreator:server:createBusiness` | payload | 5 per 30000 | Admin: create a business. |
 | `kora_jobcreator:server:editBusiness` | businessId, payload | 10 per 30000 | Admin: rename or reassign. |
 | `kora_jobcreator:server:deleteBusiness` | businessId | 5 per 30000 | Admin: delete and mark as deleted. |

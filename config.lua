@@ -54,6 +54,8 @@ Config.stores = {
 Config.stash = {
     slots = 50,
     weight = 1000000,
+    ---Maximum player distance from the stash anchor, in metres.
+    distance = 1.0,
 }
 
 ---Portable card machine: an item that lets an employee bill a nearby player.

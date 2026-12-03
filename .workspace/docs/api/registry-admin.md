@@ -81,6 +81,32 @@ local jobs, err = Kora.callback.trigger('kora_jobcreator:server:jobs')
 Backs the "Create business" job `select` field.
 ```
 
+### `Kora.callback.trigger('kora_jobcreator:server:createdJobs')`
+
+Returns the jobs created from the Appshell Jobs page. Admin-only, rate limited to 5 calls per 10 seconds.
+
+Each entry contains `name`, `label`, `type`, and ordered `grades`. The saved grade array order defines levels starting from 0. Job Creator stores the validated definition in `kora_jobcreator_jobs` and registers it with `kora_core`; after a restart, saved definitions are registered again if the job id is not already present in the core registry.
+
+### `Kora.callback.trigger('kora_jobcreator:server:createJob', payload)`
+
+Creates a job and registers its grades with `kora_core`. Admin-only, rate limited to 3 calls per 30 seconds.
+
+`payload` contains `name`, `label`, `type`, `defaultDuty`, `offDutyPay`, and a `grades` array. A grade has `name`, whole-number `payment`, and optional boolean `isboss`. IDs must be lowercase letters, numbers or underscores, begin with a letter, and be unique in `kora_core`. The endpoint validates at least one and at most twenty contiguous grades before writing anything.
+
+```lua
+local ok, err = Kora.callback.trigger('kora_jobcreator:server:createJob', {
+    name = 'mechanic_shop',
+    label = 'Mechanic Shop',
+    type = 'civ',
+    defaultDuty = false,
+    offDutyPay = false,
+    grades = {
+        { name = 'Employee', payment = 50 },
+        { name = 'Manager', payment = 100, isboss = true },
+    },
+})
+```
+
 ### `Kora.callback.trigger('kora_jobcreator:server:createBusiness', payload)`
 
 Creates a new business with zero modules. Admin-only.

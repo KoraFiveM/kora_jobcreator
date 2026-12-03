@@ -61,14 +61,14 @@ A decorative prop, ped or vehicle. No interaction.
 
 ### BossMenu
 
-Adds a target option that calls `openBossMenu` on `kora_bossmenu`. Only shown to a boss of the business job (the grade has `isboss`).
+Configured from its own **Boss Menu** Appshell sidebar page, separate from tills. Add, move, edit the label and interaction range, or delete boss-menu targets there. Box targets keep the exact dimensions and rotation captured by the zone creator. The target calls `openBossMenu` on `kora_bossmenu` and is only shown to a boss of the business job (the grade has `isboss`).
 
 ### POS
 
 A point-of-sale fixture. Create staffed tills on the **Tills** Appshell page and closed shops on their separate **Closed Shop** page. Their settings are edited in the same Appshell.
 
 - **Staffed tills** are for employees to charge customers from the Sales Items list. The employee receives the selected till’s commission in their bank. The remainder goes to the job account in `kora_banking`. Bosses of the job also get **Open boss menu** and **Adjust prices** at the till.
-- **Closed shops** are prop-backed shelves. The target has exactly **Open Shop** and **Stock Shop**. Open Shop presents customers with a searchable Appshell catalog; they choose an item, quantity and cash or card, then buy it. Each item appears once with its combined stock. Stock Shop opens Appshell with the employee's carried items; employees choose a quantity and deposit it directly to the shelf. A populated Sales Items list controls what appears; otherwise the till's Config.shopItems rules apply. Open Shop is available only while the in-zone employee count is below Config.MaxEmployeesForClosedShop (default 2, meaning zero or one employee present). Config.ClosedShop is the fraction of each sale withheld from the business, such as 0.05 or 0.10. A business Zone is required.
+- **Closed shops** are prop-backed shelves. The target has exactly **Open Shop** and **Stock Shop**. Open Shop presents customers with a searchable Appshell catalog; they choose an item, quantity and cash or card, then buy it. Each item appears once with its combined stock. Stock Shop opens Appshell with the employee's carried items; employees choose a quantity and deposit it directly to the shelf. A populated Sales Items list controls what appears; otherwise the till's Config.shopItems rules apply. Open Shop is available only while the in-zone employee count is below Config.MaxEmployeesForClosedShop (default 2, meaning zero or one employee present). Config.ClosedShop is the fraction of each sale withheld from the business, such as 0.05 or 0.10. A business Zone is required. Admins can use **Move shop** on the Closed Shop page to adjust the prop position later.
 - Till placement supports `prop_till_01`, `prop_till_02`, `prop_till_03`, a custom prop model, or no prop. Selected models spawn locally through `Kora.entities.create` and receive an entity target; no-prop tills use a box-zone target. Stashes and stores follow the same model-or-box behavior. Closed shops require a prop model, which is spawned locally.
 
 | Field | Notes |
@@ -84,9 +84,9 @@ Closed-shop stock transfers use only the employee's item name and amount; item m
 
 ### Stash
 
-Without a prop, the Appshell creates a box-zone target. Stashes can be deleted from the page.
+Without a prop, the Appshell creates a box-zone target using the exact width, length, height and rotation captured by the zone creator. The Stashes page shows the target dimensions and lets you set an interaction range in metres (default `Config.stash.distance`, 1.0 m). The same range is checked server-side before opening the stash, preventing a client from bypassing the target range. Stashes can be deleted from the page.
 
-A stash id is required in seeded data; the Appshell generates a unique `job_index` id. Choose whether to spawn a prop, then enter slots and weight. Change the label, slots and weight without moving the stash or changing its contents. Prop placement uses a raycast point and `Kora.entities.create`; without a prop, the Appshell creates a box-zone target. Job-locked; contents are stored by `kora_inventory`.
+A stash id is required in seeded data; the Appshell generates a unique `job_index` id. Choose whether to spawn a prop, then enter slots, weight and range. Change these settings without moving the stash or changing its contents. Prop placement uses a raycast point and `Kora.entities.create`; without a prop, the Appshell creates a box-zone target. Job-locked; contents are stored by `kora_inventory`.
 
 ### Crafting
 

@@ -80,6 +80,12 @@ end
 function State.moduleBoundary(module)
     local interaction = tonumber(module and module.distance) or 2.0
     if not module then return {}, interaction end
+    -- Stash access is validated against the configured distance from its
+    -- anchor; the box diagonal would allow opens through walls at long range.
+    if module.moduleType == 'Stash' then
+        if module.zoneType then return module.coords and { module.coords } or {}, interaction end
+        return module.coords or {}, interaction
+    end
     if module.moduleType == 'Zone' and type(module.zones) == 'table' then
         local anchors, extent = {}, 0.0
         for _, zone in ipairs(module.zones) do
@@ -153,7 +159,24 @@ end
 ---@param module table
 ---@return boolean
 function State.nearModule(src, module)
-    if not exports.kora_core:getPlayerData(src) or GetPlayerPed(src) == 0 then return false end
+    if not exports.kora_core:getPlayerData(src) then return false end
+    local ped = GetPlayerPed(src)
+    if ped == 0 then return false end
+
+    if module and module.moduleType == 'Stash' and module.zoneType == 'box' then
+        local player = GetEntityCoords(ped)
+        local center, size = module.coords, module.size or {}
+        local dx, dy, dz = player.x - center.x, player.y - center.y, player.z - center.z
+        local rotation = math.rad(tonumber(module.rotation or center.w) or 0.0)
+        local localX = dx * math.cos(rotation) + dy * math.sin(rotation)
+        local localY = -dx * math.sin(rotation) + dy * math.cos(rotation)
+        local outsideX = math.max(math.abs(localX) - (tonumber(size.x) or 0) / 2, 0)
+        local outsideY = math.max(math.abs(localY) - (tonumber(size.y) or 0) / 2, 0)
+        local outsideZ = math.max(math.abs(dz) - (tonumber(size.z) or 0) / 2, 0)
+        local gap = math.sqrt(outsideX * outsideX + outsideY * outsideY + outsideZ * outsideZ)
+        return gap <= (tonumber(module.distance) or 1.0)
+    end
+
     local coords, distance = State.moduleBoundary(module)
     for _, point in ipairs(coords) do
         local ok, nearby = pcall(Kora.distance.player, src, point, tonumber(point.distance) or distance)

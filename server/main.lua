@@ -5,6 +5,7 @@ KoraJobCreator = KoraJobCreator or {}
 local State = KoraJobCreator.state
 local Pos = KoraJobCreator.pos
 local Logs = KoraJobCreator.logs
+local Jobs = KoraJobCreator.jobs
 
 CreateThread(function()
     if not Kora.sql.ready(60000) then
@@ -31,6 +32,9 @@ CreateThread(function()
     -- recipes its categories reference.
     local recipesOk, recipesErr = KoraJobCreator.recipes.load()
     if not recipesOk then Kora.logging.error('recipes.load_failed', 'Could not load business recipes', { error = tostring(recipesErr) }) end
+
+    local jobsOk, jobsErr = Jobs.load()
+    if not jobsOk then Kora.logging.error('jobs.load_failed', 'Could not load saved jobs', { error = tostring(jobsErr) }) return end
 
     local ok, loadErr = State.load()
     if not ok then Kora.logging.error('businesses.load_failed', 'Could not load businesses', { error = tostring(loadErr) }) return end

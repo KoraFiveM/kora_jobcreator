@@ -9,7 +9,7 @@ The resource does not define ACE entries. Access is decided on the server from `
 
 | Capability | Who |
 | --- | --- |
-| Create, rename, reassign and delete businesses; list jobs; read and save modules | A player for whom `exports.kora_core:hasPermission(src, Config.adminPermission)` is true |
+| Create and register jobs and grades; create, rename, reassign and delete businesses; list jobs; read and save modules | A player for whom `exports.kora_core:hasPermission(src, Config.adminPermission)` is true |
 | Read a business's activity log and balance | Admin, or a boss of the business job (the player's job grade has `isboss`) |
 | Adjust business prices | Boss of the business job, near a staffed till |
 | Open the boss menu from a till | Boss of the business job |

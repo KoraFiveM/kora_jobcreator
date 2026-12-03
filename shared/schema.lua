@@ -437,6 +437,7 @@ payloads.Stash = function(mod, out)
     out.id = id
     out.slots = int(mod.slots, 1, 500) or (Config and Config.stash and Config.stash.slots) or 50
     out.weight = int(mod.weight, 1000, 100000000) or (Config and Config.stash and Config.stash.weight) or 1000000
+    out.distance = num(mod.distance, 0.5, 20.0) or (Config and Config.stash and Config.stash.distance) or 1.0
     return true
 end
 
@@ -763,7 +764,9 @@ function S.normaliseModule(raw)
         label = str(raw.label, 64) or (kind == 'Blip' and str(raw.name, 64)) or descriptor.label,
         icon = str(raw.icon, 48),
         public = bool(raw.public),
-        distance = num(raw.distance, 0.5, 20.0) or 2.0,
+        distance = num(raw.distance, 0.5, 20.0)
+            or (kind == 'Stash' and Config and Config.stash and Config.stash.distance)
+            or 2.0,
     }
 
     local ok, err = normaliseAnchor(raw, out, descriptor.interaction, descriptor.optionalAnchor)
