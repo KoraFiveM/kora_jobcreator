@@ -48,7 +48,7 @@ The console is a `kora_lib` app (id `kora_jobcreator:management`).
   - **Zones** (admin only) - add and remove multiple polygon business zones.
   - **Module pages** (admin only) - module types without a dedicated workspace page can be updated or deleted within the Appshell. There is no combined Modules page.
   - **Blips** (admin only) - add, edit and remove multiple map blips. Sprite IDs and named color IDs follow the [FiveM blip reference](https://docs.fivem.net/docs/game-references/blips/).
-  - **Tills**, **Closed Shop** and **Stashes** (admin only) - create, edit and delete these in the Appshell. Tills support custom props; no-prop till and stash targets use boxes.
+  - **Tills**, **Closed Shop**, **Stashes** and **Boss Menu** (admin only) - create, edit and delete these in the Appshell. Boss Menu has a dedicated page separate from tills. Tills support custom props; no-prop till and stash targets use exact-size boxes. Stash interaction range is configurable and checked server-side.
   - **Useable Items** (admin only) - choose a Sales Item and configure its status changes or package contents.
   - **Sales Items**, **Stores**, **Recipes** and **Crafters** (admin only) - manage sales stock, stores, recipes and crafting locations.
   - **Activity** - the latest log rows (up to 50 are requested).

@@ -33,7 +33,7 @@ For **status** useables, the server consumes one item, adjusts hunger, thirst an
 
 | Term | Meaning |
 | --- | --- |
-| State.nearModule | The server-authoritative proximity check (`server/state.lua`): true if the caller is within range of any saved coordinate. For a single bench the radius covers its zone shape plus the module's `distance`; category locations include their box/polygon extent plus twice the module's `distance`. Prop locations use the same server-side distance check as their entity anchor. |
+| State.nearModule | The server-authoritative shape check (`server/state.lua`): the caller must be within the configured distance of the actual box, polygon, sphere or prop anchor. Composite crafter categories check each saved location separately. |
 | CanCraftItems | A combined pre-flight capacity check against `exports.kora_inventory`, run before any ingredient is actually removed, so the vastly more common failure (not enough room, not enough ingredients) never has to be unwound. |
 
 ## Business recipe fields

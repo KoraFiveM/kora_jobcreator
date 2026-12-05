@@ -52,6 +52,8 @@ Kora Job Creator is the in-game job and business builder for the Kora stack: zon
        '@kora_sql/init.lua',
        'server/config.lua',
        'server/state.lua',   -- owns the registry every other server file reads
+       'server/functions.lua',
+       'server/jobs.lua',    -- restores Jobs-page definitions into kora_core
        'server/logs.lua',
        'server/staff.lua',
        'server/pos.lua',

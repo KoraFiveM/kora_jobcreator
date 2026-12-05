@@ -43,7 +43,8 @@ local function blipSpriteCards(state)
     for id, sprite in pairs(blipSprites) do
         cards[#cards + 1] = {
             id = tostring(id), label = ('%d · %s'):format(id, sprite.name),
-            description = 'FiveM blip sprite', image = sprite.image,
+            description = sprite.image and 'FiveM blip sprite' or 'FiveM blip sprite · no reference thumbnail',
+            image = sprite.image, icon = 'map-pin',
             action = 'blips:select-sprite',
             metadata = { { label = 'Sprite ID', value = id } },
             tone = selected == id and 'success' or nil,
@@ -120,6 +121,14 @@ local function anchorLabel(module)
     if not module.zoneType and type(coords) == 'table' and coords.x == nil then coords = coords[1] end
     if not coords then return 'No world anchor' end
     return ('%.1f, %.1f, %.1f'):format(coords.x or 0.0, coords.y or 0.0, coords.z or 0.0)
+end
+
+local function anchorShapeLabel(module)
+    if module.zoneType == 'box' and module.size then
+        return ('Box target · %.1f × %.1f × %.1f m'):format(module.size.x, module.size.y, module.size.z)
+    end
+    if module.zoneType == 'poly' then return 'Polygon target' end
+    return module.model and 'Prop target' or 'Target anchor'
 end
 
 local appUpdate
@@ -780,7 +789,7 @@ local function workspaceTabs(state, business)
     end
 
     -- Blips, tills, closed shops and stashes -------------------------------
-    local blipCards, tillCards, closedShopCards, stashCards = {}, {}, {}, {}
+    local blipCards, tillCards, closedShopCards, stashCards, bossMenuCards = {}, {}, {}, {}, {}
     local itemChoices = itemOptions()
     for index, module in ipairs(business.modules) do
         if module.moduleType == 'Blip' then
@@ -809,11 +818,9 @@ local function workspaceTabs(state, business)
                 metadata = { { label = 'Location', value = anchorLabel(module) },
                     { label = 'Withheld from business', value = ('%.0f%%'):format((Config.ClosedShop or 0.05) * 100) } },
                 actions = {
+                    { id = 'closedshop:move', label = 'Move shop', icon = 'move', variant = 'outline', closeBeforeAction = true },
                     { id = 'closedshop:settings', label = 'Settings', icon = 'pencil', variant = 'outline', fields = {
                         { id = 'label', label = 'Label', type = 'text', required = true, maxLength = 64, default = module.label },
-                        { id = 'currency', label = 'Customer payment', type = 'select', default = module.currency or 'cash', options = {
-                            { value = 'cash', label = 'Cash' }, { value = 'bank', label = 'Bank' },
-                        } },
                     } },
                     { id = 'closedshop:delete', label = 'Delete', icon = 'trash-2', variant = 'destructive', confirm = 'Delete this closed shop?' },
                 },
@@ -834,9 +841,10 @@ local function workspaceTabs(state, business)
             }
         elseif module.moduleType == 'Stash' then
             stashCards[#stashCards + 1] = {
-                id = tostring(index), label = module.label, icon = 'archive', description = 'Employee stash',
+                id = tostring(index), label = module.label, icon = 'archive', description = anchorShapeLabel(module),
                 metadata = {
                     { label = 'Location', value = anchorLabel(module) },
+                    { label = 'Interaction range', value = ('%.1f m'):format(module.distance or Config.stash.distance) },
                     { label = 'Slots', value = module.slots },
                     { label = 'Max weight', value = ('%d g'):format(module.weight or 0) },
                 },
@@ -847,8 +855,29 @@ local function workspaceTabs(state, business)
                             default = module.slots },
                         { id = 'weight', label = 'Max weight (grams)', type = 'number', required = true, min = 1000,
                             max = 100000000, wholeNumber = true, default = module.weight },
+                        { id = 'distance', label = 'Interaction range (metres)', type = 'number', required = true,
+                            min = 0.5, max = 10, step = 0.1, default = module.distance or Config.stash.distance },
                     } },
                     { id = 'stashes:delete', label = 'Delete', icon = 'trash-2', variant = 'destructive', confirm = 'Delete this stash?' },
+                },
+            }
+        elseif module.moduleType == 'BossMenu' then
+            bossMenuCards[#bossMenuCards + 1] = {
+                id = tostring(index), label = module.label or 'Boss Menu', icon = 'briefcase',
+                description = ('Bosses can open the business management menu · %s'):format(anchorShapeLabel(module)),
+                metadata = {
+                    { label = 'Location', value = anchorLabel(module) },
+                    { label = 'Interaction range', value = ('%.1f m'):format(module.distance or 2.0) },
+                },
+                actions = {
+                    { id = 'bossmenu:move', label = 'Move', icon = 'move', variant = 'outline', closeBeforeAction = true,
+                        fields = { zoneShapeField() } },
+                    { id = 'bossmenu:settings', label = 'Settings', icon = 'pencil', variant = 'outline', fields = {
+                        { id = 'label', label = 'Label', type = 'text', required = true, maxLength = 64, default = module.label },
+                        { id = 'distance', label = 'Interaction range (metres)', type = 'number', required = true,
+                            min = 0.5, max = 20, step = 0.1, default = module.distance or 2.0 },
+                    } },
+                    { id = 'bossmenu:delete', label = 'Delete', icon = 'trash-2', variant = 'destructive', confirm = 'Delete this boss menu?' },
                 },
             }
         end
@@ -963,7 +992,7 @@ local function workspaceTabs(state, business)
         {
             id = 'closed-shop', label = 'Closed Shop', badge = #closedShopCards, content = {
                 title = 'Closed shops',
-                description = ('Employees can restock these. Customers can shop only while no employees are in the business zone. Withheld from the business: %.0f%%.'):format((Config.ClosedShop or 0.05) * 100),
+                description = ('Employees can restock these. Customers can pay with cash or card while no employees are in the business zone. Withheld from the business: %.0f%%.'):format((Config.ClosedShop or 0.05) * 100),
                 actions = { { id = 'closedshop:create', label = 'Place closed shop', icon = 'plus', variant = 'primary', closeBeforeAction = true,
                     fields = { { id = 'model', label = 'Shop prop model', type = 'text', required = true, maxLength = 64,
                         placeholder = 'prop_shop_counter' } } } },
@@ -997,13 +1026,15 @@ local function workspaceTabs(state, business)
         {
             id = 'stashes', label = 'Stashes', badge = #stashCards, content = {
                 title = 'Stashes',
-                description = 'Change a stash label, slots or weight without moving its contents.',
+                description = 'Set a short interaction range so players must be close to the stash anchor. Changing these settings does not move the stash or change its contents.',
                 actions = {
                     { id = 'stashes:create', label = 'Place a stash', icon = 'plus', variant = 'primary', closeBeforeAction = true, fields = {
                         { id = 'label', label = 'Stash label', type = 'text', required = true, maxLength = 64, default = 'Stash' },
                         { id = 'slots', label = 'Slots', type = 'number', min = 1, max = 500, wholeNumber = true, default = Config.stash.slots },
                         { id = 'weight', label = 'Max weight (grams)', type = 'number', min = 1000, max = 100000000,
                             wholeNumber = true, default = Config.stash.weight },
+                        { id = 'distance', label = 'Interaction range (metres)', type = 'number', required = true,
+                            min = 0.5, max = 10, step = 0.1, default = Config.stash.distance },
                         { id = 'hasProp', label = 'Spawn a prop?', type = 'checkbox',
                             description = 'Leave unchecked to create a box-zone target.' },
                         { id = 'model', label = 'Prop model', type = 'text', maxLength = 64,
@@ -1014,6 +1045,21 @@ local function workspaceTabs(state, business)
                     type = 'list', id = 'business-stashes', layout = 'cards', searchable = true, pageSize = 12,
                     searchPlaceholder = 'Search stashes…', items = stashCards, empty = 'No stashes yet.',
                 } },
+            },
+        },
+        {
+            id = 'boss-menu', label = 'Boss Menu', badge = #bossMenuCards, content = {
+                title = 'Boss menu',
+                description = 'Place a boss-only target that opens this business’s boss menu. Box targets keep the exact dimensions captured by the zone creator.',
+                actions = { { id = 'bossmenu:create', label = 'Place boss menu', icon = 'plus', variant = 'primary', closeBeforeAction = true,
+                    fields = {
+                        { id = 'label', label = 'Label', type = 'text', required = true, maxLength = 64, default = 'Boss Menu' },
+                        { id = 'model', label = 'Prop model (optional)', type = 'text', maxLength = 64,
+                            description = 'Enter a model to spawn at the location. Leave blank to draw a target zone.' },
+                        zoneShapeField(),
+                    } } },
+                blocks = { { type = 'list', id = 'business-boss-menus', layout = 'cards', searchable = true, pageSize = 12,
+                    items = bossMenuCards, empty = 'No boss menu locations yet.' } },
             },
         },
         {
@@ -1355,24 +1401,68 @@ local function workspaceAction(state, business, actionId, itemId, values)
 
     -- Till and stash settings
     if actionId == 'tills:settings' or actionId == 'stashes:settings'
-        or actionId == 'closedshop:settings' then
-        local wanted = actionId == 'stashes:settings' and 'Stash' or 'POS'
+        or actionId == 'closedshop:settings' or actionId == 'bossmenu:settings' then
+        local wanted = actionId == 'stashes:settings' and 'Stash'
+            or (actionId == 'bossmenu:settings' and 'BossMenu' or 'POS')
         local ok, err = changeModule(current(), tonumber(itemId), function(module)
             if not module or module.moduleType ~= wanted then return nil, 'That module no longer exists.' end
             module.label = values.label
             if actionId == 'tills:settings' then
                 module.commission = tonumber(values.commission) or 0
             elseif actionId == 'closedshop:settings' then
+                -- Preserve older saved preferences; customer checkout always
+                -- offers both Cash and Card regardless of this legacy value.
                 module.currency = values.currency or module.currency
+            elseif actionId == 'bossmenu:settings' then
+                module.distance = tonumber(values.distance) or module.distance
             else
                 module.slots, module.weight = values.slots, values.weight
+                module.distance = tonumber(values.distance) or module.distance
             end
             return module
         end)
         return workspaceResult(state, ok, err, 'Settings saved.'), true
-    elseif actionId == 'tills:create' or actionId == 'stashes:create' or actionId == 'closedshop:create' then
-        local kind = actionId == 'tills:create' and 'POS' or (actionId == 'stashes:create' and 'Stash' or 'POS')
-        local model = values.prop and values.prop ~= 'none' and values.prop or nil
+    elseif actionId == 'bossmenu:move' then
+        local index = math.floor(tonumber(itemId) or 0)
+        local module = current().modules[index]
+        if not module or module.moduleType ~= 'BossMenu' then
+            return { notice = { tone = 'destructive', message = 'That boss menu no longer exists.' } }, true
+        end
+        local model = type(module.model) == 'table' and module.model.model or nil
+        local zoneType = values.zoneShape or module.zoneType or 'box'
+        placeAnchorAndResume(state, business, 'boss-menu', model, zoneType, function(anchor)
+            return changeModule(current(), index, function(latest)
+                if not latest or latest.moduleType ~= 'BossMenu' then return nil, 'That boss menu no longer exists.' end
+                latest.model = nil
+                latest.zoneType, latest.size, latest.rotation, latest.points = nil, nil, nil, nil
+                latest.thickness, latest.radius, latest.coords = nil, nil, nil
+                return applyCapturedAnchor(latest, anchor)
+            end)
+        end)
+        return nil, true
+    elseif actionId == 'closedshop:move' then
+        local index = math.floor(tonumber(itemId) or 0)
+        local module = current().modules[index]
+        local model = module and module.moduleType == 'POS' and module.closedShop and module.model
+        if type(model) ~= 'table' or type(model.model) ~= 'string' then
+            return { notice = { tone = 'destructive', message = 'That closed shop no longer has a movable prop.' } }, true
+        end
+        placeAndResume(state, business, 'closed-shop', function(point)
+            return changeModule(current(), index, function(latest)
+                if not latest or latest.moduleType ~= 'POS' or not latest.closedShop then
+                    return nil, 'That closed shop no longer exists.'
+                end
+                latest.coords = { point }
+                return latest
+            end)
+        end, model.model)
+        return nil, true
+    elseif actionId == 'tills:create' or actionId == 'stashes:create' or actionId == 'closedshop:create'
+        or actionId == 'bossmenu:create' then
+        local kind = actionId == 'tills:create' and 'POS'
+            or (actionId == 'stashes:create' and 'Stash' or (actionId == 'bossmenu:create' and 'BossMenu' or 'POS'))
+        local model = actionId == 'bossmenu:create' and modelValue()
+            or (values.prop and values.prop ~= 'none' and values.prop or nil)
         if actionId == 'tills:create' and values.prop == 'custom' then
             model = type(values.customProp) == 'string' and values.customProp:gsub('^%s+', ''):gsub('%s+$', '') or ''
             if model == '' then return { notice = { tone = 'destructive', message = 'Enter a custom prop model.' } }, true end
@@ -1388,7 +1478,8 @@ local function workspaceAction(state, business, actionId, itemId, values)
             if model == '' then return { notice = { tone = 'destructive', message = 'Enter a shop prop model.' } }, true end
         end
         local placeTab = actionId == 'tills:create' and 'tills'
-            or (actionId == 'stashes:create' and 'stashes' or 'closed-shop')
+            or (actionId == 'stashes:create' and 'stashes'
+                or (actionId == 'bossmenu:create' and 'boss-menu' or 'closed-shop'))
         local applyAnchor = function(anchor)
             local latest = current()
             local payload = { moduleType = kind, label = values.label or (kind == 'POS' and 'Till' or 'Stash') }
@@ -1404,10 +1495,13 @@ local function workspaceAction(state, business, actionId, itemId, values)
                 payload.currency = 'cash'
                 payload.items = {}
                 if payload.closedShop then payload.hideWhenStaffed = true end
-            else
+            elseif kind == 'Stash' then
                 payload.id = nextModuleId(latest)
                 payload.slots, payload.weight = values.slots, values.weight
+                payload.distance = tonumber(values.distance) or Config.stash.distance
                 if model then payload.model = { model = model, modelType = 'object', existing = false } end
+            else
+                payload.distance = 2.0
             end
             local ok, err = changeModule(latest, nil, function() return payload end)
             return ok, err
@@ -1451,10 +1545,11 @@ local function workspaceAction(state, business, actionId, itemId, values)
         end)
         return workspaceResult(state, ok, err, 'Blip updated.'), true
     elseif actionId == 'blips:delete' or actionId == 'closedshop:delete'
-        or actionId == 'tills:delete' or actionId == 'stashes:delete' then
+        or actionId == 'tills:delete' or actionId == 'stashes:delete' or actionId == 'bossmenu:delete' then
         local index = math.floor(tonumber(itemId) or 0)
         local expected = actionId == 'blips:delete' and 'Blip'
-            or (actionId == 'stashes:delete' and 'Stash' or 'POS')
+            or (actionId == 'stashes:delete' and 'Stash'
+                or (actionId == 'bossmenu:delete' and 'BossMenu' or 'POS'))
         local module = current().modules[index]
         if not module or module.moduleType ~= expected
             or (actionId == 'closedshop:delete' and not module.closedShop)
@@ -1466,7 +1561,9 @@ local function workspaceAction(state, business, actionId, itemId, values)
         if ok then awaitBusiness(business.id, previousRev) end
         local message = actionId == 'blips:delete' and 'Blip deleted.'
             or (actionId == 'closedshop:delete' and 'Closed shop deleted.'
-                or (actionId == 'tills:delete' and 'Till deleted.' or (actionId == 'stashes:delete' and 'Stash deleted.' or 'Module deleted.')))
+                or (actionId == 'tills:delete' and 'Till deleted.'
+                    or (actionId == 'stashes:delete' and 'Stash deleted.'
+                        or (actionId == 'bossmenu:delete' and 'Boss menu deleted.' or 'Module deleted.'))))
         return workspaceResult(state, ok == true, err, message), true
     end
 
@@ -1684,6 +1781,41 @@ local function appDefinition(state)
         },
     } }
 
+    if isAdmin then
+        local createdJobCards = {}
+        for _, job in ipairs(state.createdJobs or {}) do
+            local gradeCount, bosses = 0, {}
+            for _, grade in ipairs(job.grades or {}) do
+                gradeCount = gradeCount + 1
+                if grade.isboss then bosses[#bosses + 1] = grade.name end
+            end
+            createdJobCards[#createdJobCards + 1] = {
+                id = job.name, label = job.label,
+                description = ('%d grade%s%s'):format(gradeCount, gradeCount == 1 and '' or 's',
+                    #bosses > 0 and (' · Boss: ' .. table.concat(bosses, ', ')) or ''),
+                icon = 'briefcase', metadata = { { label = 'Job id', value = job.name }, { label = 'Type', value = job.type } },
+            }
+        end
+        navigation[#navigation + 1] = {
+            id = 'jobs', label = 'Jobs', badge = #createdJobCards, icon = 'briefcase', content = {
+                title = 'Jobs and grades',
+                description = 'Create jobs that are saved by Job Creator and registered with kora_core. Grade order sets the grade level, starting at 0.',
+                actions = { { id = 'jobs:create', label = 'Create job', icon = 'plus', variant = 'primary', fields = {
+                    { id = 'name', label = 'Job id', type = 'text', required = true, maxLength = 64, placeholder = 'mechanic_shop' },
+                    { id = 'label', label = 'Job label', type = 'text', required = true, maxLength = 128 },
+                    { id = 'type', label = 'Job type', type = 'text', required = true, maxLength = 32, default = 'civ' },
+                    { id = 'defaultDuty', label = 'Default on duty', type = 'checkbox', default = false },
+                    { id = 'offDutyPay', label = 'Pay while off duty', type = 'checkbox', default = false },
+                    { id = 'grades', label = 'Grades (JSON, lowest to highest)', type = 'textarea', required = true, rows = 8, maxLength = 12000,
+                        default = '[{"name":"Employee","payment":0},{"name":"Manager","payment":0,"isboss":true}]',
+                        description = 'Use an array of {"name":"...","payment":0,"isboss":true}. Grade levels are assigned from 0 in array order.' },
+                } }, confirm = 'Create this job and register it with kora_core?' },
+                blocks = { { type = 'list', id = 'created-jobs', layout = 'cards', searchable = true, items = createdJobCards,
+                    empty = 'No jobs have been created here yet.' } },
+            },
+        }
+    end
+
     local business = state.businessId and Client.definitions[state.businessId]
     if business and (isAdmin or Client.isBoss(business)) then
         local overviewActions = { { id = 'businesses:refresh', label = 'Refresh', icon = 'refresh-cw', variant = 'outline' } }
@@ -1731,7 +1863,8 @@ local function appDefinition(state)
             for _, page in ipairs(workspaceTabs(state, business)) do navigation[#navigation + 1] = page end
             for index, module in ipairs(business.modules) do
                 if module.moduleType ~= 'Zone' and module.moduleType ~= 'Crafting' and module.moduleType ~= 'Blip'
-                    and module.moduleType ~= 'POS' and module.moduleType ~= 'Stash' and module.moduleType ~= 'SalesItems'
+                    and module.moduleType ~= 'POS' and module.moduleType ~= 'Stash' and module.moduleType ~= 'BossMenu'
+                    and module.moduleType ~= 'SalesItems'
                     and not S.isSalesUseable(module) then
                     navigation[#navigation + 1] = {
                     id = ('module-%d'):format(index), label = module.label or module.moduleType,
@@ -1846,6 +1979,25 @@ local function actionHandler(state)
         if actionId == 'businesses:create' then
             createBusinessAndResume(state, { label = values.label, job = values.job })
             return
+        elseif actionId == 'jobs:create' then
+            if not isAdmin then return { notice = { tone = 'destructive', message = 'Only administrators can create jobs.' } } end
+            local parsed, grades = pcall(json.decode, tostring(values.grades or ''))
+            if not parsed or type(grades) ~= 'table' then
+                return { notice = { tone = 'destructive', message = 'Grades must be a JSON array.' } }
+            end
+            local ok, err = Kora.callback.trigger('kora_jobcreator:server:createJob', {
+                name = values.name, label = values.label, type = values.type,
+                defaultDuty = values.defaultDuty == true, offDutyPay = values.offDutyPay == true,
+                grades = grades,
+            })
+            if not ok then return { notice = { tone = 'destructive', message = err or 'Could not create that job.' } } end
+
+            local jobs, jobsErr = Kora.callback.trigger('kora_jobcreator:server:jobs')
+            if type(jobs) == 'table' then state.jobs = jobs
+            elseif jobsErr then Client.notify(jobsErr, 'warning') end
+            local createdJobs = Kora.callback.trigger('kora_jobcreator:server:createdJobs')
+            if type(createdJobs) == 'table' then state.createdJobs = createdJobs end
+            return { update = appUpdate(state), notice = { tone = 'success', message = 'Job and grades created and registered with kora_core.' } }
         elseif actionId == 'businesses:delete' and itemId then
             if not isAdmin then return { notice = { tone = 'destructive', message = 'Only administrators may delete a business.' } } end
             local target = Client.definitions[itemId]
@@ -1983,12 +2135,15 @@ function Creator.open()
 
     CreateThread(function()
         local jobs = {}
+        local createdJobs = {}
         if isAdmin then
             local result, err = Kora.callback.trigger('kora_jobcreator:server:jobs')
             if type(result) == 'table' then jobs = result
             elseif err then Client.notify(err, 'error') end
+            local saved = Kora.callback.trigger('kora_jobcreator:server:createdJobs')
+            if type(saved) == 'table' then createdJobs = saved end
         end
-        local state = { jobs = jobs, logs = {} }
+        local state = { jobs = jobs, createdJobs = createdJobs, logs = {} }
         openManagement(state, 'businesses')
     end)
 end

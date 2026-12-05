@@ -7,6 +7,16 @@ sidebar_position: 11
 
 Tables are created and checked on start with `Kora.sql.ensureTables` (`server/tables.lua`); schema warnings are written to the Kora logger (`schema.warning`). If `kora_sql` is not ready within 60 seconds the resource disables itself. No SQL files are shipped. Shop and stash contents are stored by `kora_inventory`, not here.
 
+## `kora_jobcreator_jobs`
+
+Jobs created from the Job Creator Appshell. Primary key `name`. On startup, each saved job is registered with `kora_core` if no job with the same id already exists.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `name` | `varchar(64)` | Lowercase job id. |
+| `definition` | `longtext` | Validated JSON job definition, including ordered grades. |
+| `created_at` | `timestamp` | Creation time. |
+
 ## `kora_jobcreator`
 
 One row per business. Primary key `id`; index on `job`.

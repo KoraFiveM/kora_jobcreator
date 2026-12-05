@@ -12,7 +12,6 @@ KoraJobCreator = KoraJobCreator or {}
 
 local S = KoraJobCreator.schema
 local State = KoraJobCreator.state
-local Functions = KoraJobCreator.functions
 local Pos = KoraJobCreator.pos
 local Crafting = KoraJobCreator.crafting
 
@@ -28,6 +27,45 @@ local stashes = {}
 
 local handlers = {}
 
+local function addStashBoundary(record, module)
+    local points = module.zoneType and { module.coords } or module.coords or {}
+    local distance = tonumber(module.distance) or 2.0
+    record.locations = record.locations or {}
+    if module.zoneType then
+        record.locations[#record.locations + 1] = module
+    else
+        for _, point in ipairs(module.coords or {}) do
+            record.locations[#record.locations + 1] = { coords = point, distance = distance }
+        end
+    end
+    local inventoryDistance = distance
+    -- kora_inventory receives a radius around each center. Expand it enough to
+    -- cover the box, then enforce the exact rotated box plus range in callback.
+    if module.zoneType == 'box' then
+        local size = module.size or {}
+        local x, y, z = tonumber(size.x) or 0, tonumber(size.y) or 0, tonumber(size.z) or 0
+        inventoryDistance = distance + math.sqrt(x * x + y * y + z * z) / 2
+    end
+    for _, point in ipairs(points) do
+        if type(point) == 'table' and point.x and point.y and point.z then
+            local duplicate
+            for _, existing in ipairs(record.coords) do
+                if existing.x == point.x and existing.y == point.y and existing.z == point.z then
+                    existing.distance = math.max(existing.distance or 0, inventoryDistance)
+                    duplicate = true
+                    break
+                end
+            end
+            if not duplicate then
+                record.coords[#record.coords + 1] = {
+                    x = point.x, y = point.y, z = point.z, w = point.w, distance = inventoryDistance,
+                }
+            end
+        end
+    end
+    record.distance = math.max(record.distance or 0, inventoryDistance)
+end
+
 handlers.Stash = function(business, module)
     local record = stashes[module.id]
     if record and record.businessId ~= business.id then
@@ -36,12 +74,12 @@ handlers.Stash = function(business, module)
         return
     end
     if not record then
-        record = { businessId = business.id, module = module, coords = {}, distance = 0 }
+        record = { businessId = business.id, module = module, coords = {}, locations = {}, distance = 0 }
         stashes[module.id] = record
     elseif record.module.public ~= module.public then
         Kora.logging.warn('register.stash_access_conflict', 'Stash id has conflicting access across modules', { stashId = module.id })
     end
-    Functions.addBoundary(record, module)
+    addStashBoundary(record, module)
     exports.kora_inventory:RegisterStash(module.id, record.module.label or business.label,
         record.module.slots, record.module.weight, false,
         record.module.public and nil or { [business.job] = 0 }, record.coords, record.distance)
@@ -135,5 +173,6 @@ Kora.callback.register('kora_jobcreator:server:openStash', function(src, stashId
     if not record.module.public and not State.worksFor(src, business.job) then
         return false, 'You do not work here.'
     end
+    if not State.nearModule(src, record) then return false, 'You are too far away from this stash.' end
     return exports.kora_inventory:stashOpen(src, stashId)
 end, { rateLimit = { max = 10, window = 10000 } })

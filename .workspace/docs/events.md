@@ -15,7 +15,7 @@ Callbacks use `Kora.callback`. Every server callback has a rate limit, shown as 
 | `kora_jobcreator:client:business` | server to client | One changed business definition, or its id with no definition when deleted. The client accepts this only from the server. |
 | `kora_jobcreator:client:useableVitals` | server to client | Applies validated saved health and armor changes to the player after the server consumes a status item. |
 | `kora_jobcreator:client:staff` | server to client | Table of business id to staff count; the client accepts this only from the server. |
-| `kora_jobcreator:server:leaveAll` | client to server | Sent when a client stops this resource; clears only the network caller's presence. |
+| `kora_jobcreator:server:leaveAll` | client to server | Sent when a client stops this resource; clears only the network caller's presence. Limited to 2 calls per 10 seconds per player. |
 
 `GlobalState.kora_jobcreator` holds the current public business snapshot for clients
 initializing or reconnecting. Each business includes a server-computed `rev`.
@@ -43,6 +43,8 @@ The resource also registers a `swapItems` hook for legacy intake stash compatibi
 | --- | --- | --- | --- |
 | `kora_jobcreator:server:hydrate` | none | 5 per 10000 | Snapshot, staff counts, admin flag, ready flag. |
 | `kora_jobcreator:server:jobs` | none | 5 per 10000 | Admin: job list for selects. |
+| `kora_jobcreator:server:createdJobs` | none | 5 per 10000 | Admin: list jobs created and persisted by Job Creator. |
+| `kora_jobcreator:server:createJob` | payload | 3 per 30000 | Admin: validate and persist a job and its ordered grades, then register it with `kora_core`. |
 | `kora_jobcreator:server:createBusiness` | payload | 5 per 30000 | Admin: create a business. |
 | `kora_jobcreator:server:editBusiness` | businessId, payload | 10 per 30000 | Admin: rename or reassign. |
 | `kora_jobcreator:server:deleteBusiness` | businessId | 5 per 30000 | Admin: delete and mark as deleted. |
