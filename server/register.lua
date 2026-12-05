@@ -29,7 +29,7 @@ local handlers = {}
 
 local function addStashBoundary(record, module)
     local points = module.zoneType and { module.coords } or module.coords or {}
-    local distance = tonumber(module.distance) or 1.0
+    local distance = tonumber(module.distance) or 2.0
     local inventoryDistance = distance
     -- kora_inventory receives a radius around each center. Expand it enough to
     -- cover the box, then enforce the exact rotated box plus range in callback.

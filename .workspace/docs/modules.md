@@ -84,7 +84,7 @@ Closed-shop stock transfers use only the employee's item name and amount; item m
 
 ### Stash
 
-Without a prop, the Appshell creates a box-zone target using the exact width, length, height and rotation captured by the zone creator. The Stashes page shows the target dimensions and lets you set an interaction range in metres (default `Config.stash.distance`, 1.0 m). The same range is checked server-side before opening the stash, preventing a client from bypassing the target range. Stashes can be deleted from the page.
+Without a prop, the Appshell creates a box-zone target using the exact width, length, height and rotation captured by the zone creator. The Stashes page shows the target dimensions and lets you set an interaction range in metres from the box edge (default `Config.stash.distance`, 2.0 m). The same range is checked server-side before opening the stash, preventing a client from bypassing the target range. Stashes can be deleted from the page.
 
 A stash id is required in seeded data; the Appshell generates a unique `job_index` id. Choose whether to spawn a prop, then enter slots, weight and range. Change these settings without moving the stash or changing its contents. Prop placement uses a raycast point and `Kora.entities.create`; without a prop, the Appshell creates a box-zone target. Job-locked; contents are stored by `kora_inventory`.
 
