@@ -39,11 +39,11 @@ Other zone-backed module anchors can use `sphere`, `box` or `poly`:
 | --- | --- |
 | `sphere` | `coords`, `radius` (0.1-100, default 1.5) |
 | `box` | `coords`, `size` with `x`, `y`, `z` (each 0.05-200, required), `rotation` (default 0) |
-| `poly` | `points` (3 to 64 points), `thickness` (0.1-100, default 4.0), `coords` (anchor used for blips and distance checks) |
+| `poly` | `points` (3 to 64 points), `thickness` (0.1-100, default 4.0), `coords` (anchor used for blips and proximity checks) |
 
 **Entity** - `model` with `model` (name), `modelType` (`ped`, `object` or `vehicle`, default `object`), optional `existing`, `anim` (`dict`, `clip`, `flag`, applied to peds) and `freeze`; plus `coords`, an array of up to 32 positions. Models are spawned locally through `Kora.entities.create`, which detects whether the model is a ped, object or vehicle. `existing = true` adopts a matching map prop; if it is missing, the configured model is spawned at its saved coordinates. Coordinates are `x`, `y`, `z` and optional `w` heading.
 
-Crafter and store locations can spawn a model at a raycast point or use a box/polygon zone. Newly placed models are spawned locally through `Kora.entities.create` and targeted as entities; legacy locations without `spawn = true` still attach to a matching map object. Box locations store `zoneType`, `coords`, `size` and `rotation`; polygon locations store `zoneType`, `coords` (a proximity-check anchor), `points` and `thickness`. Free-standing locations register targets on the selected shape.
+Crafter and store locations can spawn a model at a raycast point or use a box/polygon zone. Newly placed models are spawned locally through `Kora.entities.create` and targeted as entities; legacy locations without `spawn = true` still attach to a matching map object. Box locations store `zoneType`, `coords`, `size` and `rotation`; polygon locations store `zoneType`, `coords` (a proximity-check anchor), `points` and `thickness`. The server checks the actual saved shape and interaction distance for callbacks; box and polygon access is not approximated by a circle around the anchor. Free-standing locations register targets on the selected shape.
 
 ## Types
 

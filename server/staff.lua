@@ -12,6 +12,7 @@ KoraJobCreator.staff = Staff
 
 ---@type table<string, table<integer, true>> businessId -> set of sources
 local present = {}
+local leaveAllLimiter = Kora.util.rateLimiter(2, 10000)
 
 local function rawCounts()
     local result = {}
@@ -125,6 +126,7 @@ end)
 RegisterNetEvent('kora_jobcreator:server:leaveAll', function()
     local src = source
     if not Kora.util.isInteger(src) or src < 1 then return end
+    if not leaveAllLimiter:consume(src, GetGameTimer()) then return end
     forget(src)
 end)
 
@@ -154,7 +156,7 @@ Kora.callback.register('kora_jobcreator:server:setDuty', function(src, businessI
     if not business then return false, 'Unknown business.' end
     local dutyZone
     for _, module in ipairs(business.modules) do
-        if module.moduleType == 'Zone' and module.controlDuty ~= false and State.nearModule(src, module) then
+        if module.moduleType == 'Zone' and module.controlDuty ~= false and State.nearModule(src, module, 0.0) then
             dutyZone = module
             break
         end

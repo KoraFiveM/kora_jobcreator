@@ -30,6 +30,14 @@ local handlers = {}
 local function addStashBoundary(record, module)
     local points = module.zoneType and { module.coords } or module.coords or {}
     local distance = tonumber(module.distance) or 2.0
+    record.locations = record.locations or {}
+    if module.zoneType then
+        record.locations[#record.locations + 1] = module
+    else
+        for _, point in ipairs(module.coords or {}) do
+            record.locations[#record.locations + 1] = { coords = point, distance = distance }
+        end
+    end
     local inventoryDistance = distance
     -- kora_inventory receives a radius around each center. Expand it enough to
     -- cover the box, then enforce the exact rotated box plus range in callback.
@@ -66,7 +74,7 @@ handlers.Stash = function(business, module)
         return
     end
     if not record then
-        record = { businessId = business.id, module = module, coords = {}, distance = 0 }
+        record = { businessId = business.id, module = module, coords = {}, locations = {}, distance = 0 }
         stashes[module.id] = record
     elseif record.module.public ~= module.public then
         Kora.logging.warn('register.stash_access_conflict', 'Stash id has conflicting access across modules', { stashId = module.id })
@@ -165,6 +173,6 @@ Kora.callback.register('kora_jobcreator:server:openStash', function(src, stashId
     if not record.module.public and not State.worksFor(src, business.job) then
         return false, 'You do not work here.'
     end
-    if not State.nearModule(src, record.module) then return false, 'You are too far away from this stash.' end
+    if not State.nearModule(src, record) then return false, 'You are too far away from this stash.' end
     return exports.kora_inventory:stashOpen(src, stashId)
 end, { rateLimit = { max = 10, window = 10000 } })

@@ -12,13 +12,13 @@ Namespace: `Kora.callback (server)` · Source: `server/staff.lua`
 
 ## How it works
 
-Presence is a plain `businessId -> set<src>` table, pruned (not just appended to) on every read and on a 5-second sweep, and re-verified against the player's CURRENT job, duty state and live ped position every time — so a forged or stale claim is dropped on the next prune rather than trusted until an explicit leave arrives. It is also cleared on `playerDropped`, `QBCore:Server:OnPlayerUnload`, `QBCore:Server:OnJobUpdate` and going off duty. Presence counts are pushed to every client as `kora_jobcreator:client:staff` whenever they change.
+Presence is a plain `businessId -> set<src>` table, pruned (not just appended to) on every read and on a 5-second sweep, and re-verified against the player's current job, duty state and live ped position inside a saved business polygon — so a forged or stale claim is dropped on the next prune rather than trusted until an explicit leave arrives. It is also cleared on `playerDropped`, `QBCore:Server:OnPlayerUnload`, `QBCore:Server:OnJobUpdate` and going off duty. Presence counts are pushed to every client as `kora_jobcreator:client:staff` whenever they change.
 
 ## Terms used on this page
 
 | Term | Meaning |
 | --- | --- |
-| employeeAt | Shared gate in `server/state.lua`: correct job (any grade) and, when `requireDuty` is set, on duty, and within range of either a given module or any of the business's Zone modules. |
+| employeeAt | Shared gate in `server/state.lua`: correct job (any grade) and, when `requireDuty` is set, on duty. Module interactions use the saved shape and its configured range; business presence uses the exact polygon perimeter. |
 
 ## Functions
 

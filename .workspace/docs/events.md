@@ -15,7 +15,7 @@ Callbacks use `Kora.callback`. Every server callback has a rate limit, shown as 
 | `kora_jobcreator:client:business` | server to client | One changed business definition, or its id with no definition when deleted. The client accepts this only from the server. |
 | `kora_jobcreator:client:useableVitals` | server to client | Applies validated saved health and armor changes to the player after the server consumes a status item. |
 | `kora_jobcreator:client:staff` | server to client | Table of business id to staff count; the client accepts this only from the server. |
-| `kora_jobcreator:server:leaveAll` | client to server | Sent when a client stops this resource; clears only the network caller's presence. |
+| `kora_jobcreator:server:leaveAll` | client to server | Sent when a client stops this resource; clears only the network caller's presence. Limited to 2 calls per 10 seconds per player. |
 
 `GlobalState.kora_jobcreator` holds the current public business snapshot for clients
 initializing or reconnecting. Each business includes a server-computed `rev`.

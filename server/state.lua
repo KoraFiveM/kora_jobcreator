@@ -71,10 +71,7 @@ function State.worksFor(src, job)
     return active ~= nil and active.name == job
 end
 
----The authoritative points and radius from which a module can be used. Entity
----anchors already are a list. Zone anchors use one bounding radius large enough
----to cover the configured shape plus its target interaction distance, preserving
----legitimate edge-of-zone interactions while still enforcing server proximity.
+---The coarse points and radius used when registering inventory boundaries.
 ---@param module table
 ---@return table[] coords, number distance
 function State.moduleBoundary(module)
@@ -106,9 +103,9 @@ function State.moduleBoundary(module)
         local coords = module.coords or {}
         local anchors = {}
         local extent = 0.0
-        -- Store and crafter categories may contain box/poly anchors. Their
-        -- server-side proximity check uses these centers plus a radius large
-        -- enough to cover each drawn shape and its target interaction range.
+        -- Store and crafter categories may contain box/poly anchors. This
+        -- boundary is only for inventory registration; callbacks validate
+        -- each saved shape in State.nearModule.
         for _, location in ipairs(coords) do
             if type(location) == 'table' and location.zoneType then
                 local anchor = location.coords or {}
@@ -155,32 +152,93 @@ function State.moduleBoundary(module)
     return module.coords and { module.coords } or {}, radius
 end
 
----@param src integer
----@param module table
----@return boolean
-function State.nearModule(src, module)
-    if not exports.kora_core:getPlayerData(src) then return false end
-    local ped = GetPlayerPed(src)
-    if ped == 0 then return false end
+local function pointDistance(a, b)
+    local x, y, z = a.x - b.x, a.y - b.y, a.z - b.z
+    return math.sqrt(x * x + y * y + z * z)
+end
 
-    if module and module.moduleType == 'Stash' and module.zoneType == 'box' then
-        local player = GetEntityCoords(ped)
-        local center, size = module.coords, module.size or {}
+local function polygonGap(player, location)
+    local points = location.points or {}
+    if #points < 3 then return math.huge end
+
+    local inside, nearest = false, math.huge
+    local previous = points[#points]
+    for _, current in ipairs(points) do
+        local ax, ay = tonumber(previous.x) or 0, tonumber(previous.y) or 0
+        local bx, by = tonumber(current.x) or 0, tonumber(current.y) or 0
+        if (ay > player.y) ~= (by > player.y) then
+            local crossing = (bx - ax) * (player.y - ay) / (by - ay) + ax
+            if player.x < crossing then inside = not inside end
+        end
+
+        local dx, dy = bx - ax, by - ay
+        local length = dx * dx + dy * dy
+        local ratio = length > 0 and math.max(0, math.min(1,
+            ((player.x - ax) * dx + (player.y - ay) * dy) / length)) or 0
+        local gapX, gapY = player.x - (ax + ratio * dx), player.y - (ay + ratio * dy)
+        nearest = math.min(nearest, math.sqrt(gapX * gapX + gapY * gapY))
+        previous = current
+    end
+
+    local center = location.coords or {}
+    local thickness = tonumber(location.thickness) or 0
+    local heightGap = math.max(math.abs(player.z - (tonumber(center.z) or 0)) - thickness / 2, 0)
+    local horizontalGap = inside and 0 or nearest
+    return math.sqrt(horizontalGap * horizontalGap + heightGap * heightGap)
+end
+
+local function locationGap(player, location)
+    if type(location) ~= 'table' then return math.huge end
+    local kind = location.zoneType
+    local center = location.coords or location
+    if type(center) ~= 'table' or center.x == nil or center.y == nil or center.z == nil then return math.huge end
+
+    if kind == 'box' then
+        local size = location.size or {}
         local dx, dy, dz = player.x - center.x, player.y - center.y, player.z - center.z
-        local rotation = math.rad(tonumber(module.rotation or center.w) or 0.0)
+        local rotation = math.rad(tonumber(location.rotation or center.w) or 0.0)
         local localX = dx * math.cos(rotation) + dy * math.sin(rotation)
         local localY = -dx * math.sin(rotation) + dy * math.cos(rotation)
         local outsideX = math.max(math.abs(localX) - (tonumber(size.x) or 0) / 2, 0)
         local outsideY = math.max(math.abs(localY) - (tonumber(size.y) or 0) / 2, 0)
         local outsideZ = math.max(math.abs(dz) - (tonumber(size.z) or 0) / 2, 0)
-        local gap = math.sqrt(outsideX * outsideX + outsideY * outsideY + outsideZ * outsideZ)
-        return gap <= (tonumber(module.distance) or 1.0)
+        return math.sqrt(outsideX * outsideX + outsideY * outsideY + outsideZ * outsideZ)
+    elseif kind == 'poly' then
+        return polygonGap(player, location)
+    elseif kind == 'sphere' then
+        return math.max(pointDistance(player, center) - (tonumber(location.radius) or 0), 0)
     end
 
-    local coords, distance = State.moduleBoundary(module)
-    for _, point in ipairs(coords) do
-        local ok, nearby = pcall(Kora.distance.player, src, point, tonumber(point.distance) or distance)
-        if ok and nearby then return true end
+    return pointDistance(player, center)
+end
+
+local function moduleLocations(module)
+    if type(module.locations) == 'table' then return module.locations end
+    if type(module.boundaries) == 'table' then return module.boundaries end
+    if module.moduleType == 'Zone' then return module.zones or {} end
+    if module.zoneType then return { module } end
+
+    local coords = module.coords
+    if type(coords) ~= 'table' then return {} end
+    if coords.x ~= nil then return { coords } end
+    return coords
+end
+
+---@param src integer
+---@param module table
+---@param interactionDistance? number
+---@return boolean
+function State.nearModule(src, module, interactionDistance)
+    if not exports.kora_core:getPlayerData(src) then return false end
+    local ped = GetPlayerPed(src)
+    if ped == 0 then return false end
+
+    local player = GetEntityCoords(ped)
+    local distance = interactionDistance ~= nil and interactionDistance
+        or tonumber(module and module.distance) or 2.0
+    for _, location in ipairs(moduleLocations(module or {})) do
+        local allowed = interactionDistance ~= nil and interactionDistance or tonumber(location.distance) or distance
+        if locationGap(player, location) <= allowed then return true end
     end
     return false
 end
@@ -190,7 +248,7 @@ end
 ---@return boolean
 function State.nearBusiness(src, business)
     for _, module in ipairs((business and business.modules) or {}) do
-        if module.moduleType == 'Zone' and State.nearModule(src, module) then return true end
+        if module.moduleType == 'Zone' and State.nearModule(src, module, 0.0) then return true end
     end
     return false
 end
