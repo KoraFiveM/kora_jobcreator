@@ -9,7 +9,7 @@ The resource does not define ACE entries. Access is decided on the server from `
 
 | Capability | Who |
 | --- | --- |
-| Create, rename, reassign and delete businesses; list jobs; read and save modules | A player for whom `exports.kora_core:hasPermission(src, Config.adminPermission)` is true |
+| Create and register jobs and grades; create, rename, reassign and delete businesses; list jobs; read and save modules | A player for whom `exports.kora_core:hasPermission(src, Config.adminPermission)` is true |
 | Read a business's activity log and balance | Admin, or a boss of the business job (the player's job grade has `isboss`) |
 | Adjust business prices | Boss of the business job, near a staffed till |
 | Open the boss menu from a till | Boss of the business job |
@@ -24,4 +24,4 @@ The resource does not define ACE entries. Access is decided on the server from `
 | Automatic duty and presence | Job members only, verified by job, duty and server-side position |
 | Itemized payments | Employee of the selected business; at the till, or holding `Config.payment.item` for the portable option |
 
-Admins who are not members of the job cannot restock or use job-locked modules unless the module is `public`.
+Admins who are not members of the job cannot restock or use job-locked modules unless the module is `public`. Server callbacks re-check the player's job and position; module positions use their saved shape and configured range, while staff presence is measured against the business polygon.

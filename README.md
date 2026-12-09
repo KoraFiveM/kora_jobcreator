@@ -50,6 +50,8 @@ never come back.
 
 `/jobcreator` — admins see everything, a boss sees their own business.
 
+Admins can also use the **Jobs** sidebar page to register a new kora_core job with ordered grades. Job Creator stores those definitions and registers them again after a restart. Grades are entered as a JSON array; the first grade is level 0, and a grade marked `"isboss": true` can manage its business.
+
 ```
 Job Creator
   Businesses                   -> searchable business cards

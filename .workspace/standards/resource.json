@@ -16,6 +16,7 @@
       "server/config.lua",
       "server/crafting.lua",
       "server/functions.lua",
+      "server/jobs.lua",
       "server/kora_versioncheck.lua",
       "server/logs.lua",
       "server/main.lua",

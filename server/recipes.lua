@@ -190,9 +190,8 @@ function Recipes.category(module, categoryId)
     if module.crafters then
         for _, category in ipairs(module.crafters) do
             if category.id == categoryId then
-                -- Category locations carry entity, box or polygon anchors; the server
-                -- proximity check expands each center by the matching shape's radius.
-                return category.recipes, { coords = category.locations, distance = module.distance * 2 }, category
+                -- The server checks each saved entity or zone location directly.
+                return category.recipes, { locations = category.locations, distance = module.distance }, category
             end
         end
         return nil

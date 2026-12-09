@@ -30,6 +30,7 @@ server_scripts {
     'server/config.lua',
     'server/state.lua',
     'server/functions.lua',
+    'server/jobs.lua',
     'server/logs.lua',
     'server/staff.lua',
     'server/pos.lua',

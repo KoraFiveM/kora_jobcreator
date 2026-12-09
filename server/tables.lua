@@ -1,5 +1,15 @@
 KoraJobCreatorTables = {
     {
+        name = 'kora_jobcreator_jobs',
+        collate = 'utf8mb4_unicode_ci',
+        columns = {
+            { name = 'name', type = 'varchar(64)' },
+            { name = 'definition', type = 'longtext' },
+            { name = 'created_at', type = 'timestamp', default = { raw = 'CURRENT_TIMESTAMP' } },
+        },
+        primary = { 'name' },
+    },
+    {
         name = 'kora_jobcreator',
         collate = 'utf8mb4_unicode_ci',
         columns = {

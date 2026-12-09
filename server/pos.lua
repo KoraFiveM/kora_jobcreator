@@ -343,11 +343,18 @@ function Pos.register(business, module)
         local fixed, restricted = fixedPrices(module)
         record = {
             businessId = business.id, module = module, fixed = fixed, restricted = restricted,
-            coords = {}, distance = 0,
+            coords = {}, locations = {}, distance = 0,
         }
         shops[module.id] = record
     end
     Functions.addBoundary(record, module)
+    if module.zoneType then
+        record.locations[#record.locations + 1] = module
+    else
+        for _, point in ipairs(module.coords or {}) do
+            record.locations[#record.locations + 1] = { coords = point, distance = module.distance }
+        end
+    end
 
     exports.kora_inventory:RegisterShop(module.id, {
         label = record.module.label or business.label,

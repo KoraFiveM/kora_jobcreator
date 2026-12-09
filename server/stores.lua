@@ -48,8 +48,7 @@ local function storeContext(src, businessId, categoryId)
     end
     if not category then return nil, nil, 'This store no longer exists.' end
 
-    -- Location centers use a shape-aware bounding radius for prop, box and poly targets.
-    if not State.nearModule(src, { coords = category.locations, distance = (module.distance or 2.0) * 2 }) then
+    if not State.nearModule(src, { locations = category.locations, distance = module.distance or 2.0 }) then
         return nil, nil, 'You are too far away.'
     end
     return business, category
