@@ -1,7 +1,6 @@
 -- The business registry: the in-memory mirror of the `kora_jobcreator` table, the
 -- persistence funnel every mutation goes through, and the replication to
 -- clients.
---
 -- Every write goes through `State.persist`, which validates, writes the row,
 -- updates the mirror and broadcasts -- in that order. Nothing else in this
 -- resource touches the table directly, so a definition can never be live on a
@@ -35,7 +34,9 @@ local function stamp(business)
 end
 
 local function decode(value, fallback)
-    if type(value) ~= 'string' then return fallback end
+    if type(value) ~= 'string' then
+        return fallback
+    end
     local ok, decoded = pcall(json.decode, value)
     return ok and type(decoded) == 'table' and decoded or fallback
 end
@@ -52,7 +53,9 @@ end
 ---@param name string
 ---@return table|nil
 function State.jobDefinition(name)
-    if type(name) ~= 'string' or name == '' or name == 'unemployed' then return nil end
+    if type(name) ~= 'string' or name == '' or name == 'unemployed' then
+        return nil
+    end
     return Kora.shared.get('jobs', name)
 end
 
@@ -76,11 +79,15 @@ end
 ---@return table[] coords, number distance
 function State.moduleBoundary(module)
     local interaction = tonumber(module and module.distance) or 2.0
-    if not module then return {}, interaction end
+    if not module then
+        return {}, interaction
+    end
     -- Stash access is validated against the configured distance from its
     -- anchor; the box diagonal would allow opens through walls at long range.
     if module.moduleType == 'Stash' then
-        if module.zoneType then return module.coords and { module.coords } or {}, interaction end
+        if module.zoneType then
+            return module.coords and { module.coords } or {}, interaction
+        end
         return module.coords or {}, interaction
     end
     if module.moduleType == 'Zone' and type(module.zones) == 'table' then
@@ -159,7 +166,9 @@ end
 
 local function polygonGap(player, location)
     local points = location.points or {}
-    if #points < 3 then return math.huge end
+    if #points < 3 then
+        return math.huge
+    end
 
     local inside, nearest = false, math.huge
     local previous = points[#points]
@@ -168,13 +177,16 @@ local function polygonGap(player, location)
         local bx, by = tonumber(current.x) or 0, tonumber(current.y) or 0
         if (ay > player.y) ~= (by > player.y) then
             local crossing = (bx - ax) * (player.y - ay) / (by - ay) + ax
-            if player.x < crossing then inside = not inside end
+            if player.x < crossing then
+                inside = not inside
+            end
         end
 
         local dx, dy = bx - ax, by - ay
         local length = dx * dx + dy * dy
-        local ratio = length > 0 and math.max(0, math.min(1,
-            ((player.x - ax) * dx + (player.y - ay) * dy) / length)) or 0
+        local ratio = length > 0
+                and math.max(0, math.min(1, ((player.x - ax) * dx + (player.y - ay) * dy) / length))
+            or 0
         local gapX, gapY = player.x - (ax + ratio * dx), player.y - (ay + ratio * dy)
         nearest = math.min(nearest, math.sqrt(gapX * gapX + gapY * gapY))
         previous = current
@@ -188,10 +200,14 @@ local function polygonGap(player, location)
 end
 
 local function locationGap(player, location)
-    if type(location) ~= 'table' then return math.huge end
+    if type(location) ~= 'table' then
+        return math.huge
+    end
     local kind = location.zoneType
     local center = location.coords or location
-    if type(center) ~= 'table' or center.x == nil or center.y == nil or center.z == nil then return math.huge end
+    if type(center) ~= 'table' or center.x == nil or center.y == nil or center.z == nil then
+        return math.huge
+    end
 
     if kind == 'box' then
         local size = location.size or {}
@@ -213,14 +229,26 @@ local function locationGap(player, location)
 end
 
 local function moduleLocations(module)
-    if type(module.locations) == 'table' then return module.locations end
-    if type(module.boundaries) == 'table' then return module.boundaries end
-    if module.moduleType == 'Zone' then return module.zones or {} end
-    if module.zoneType then return { module } end
+    if type(module.locations) == 'table' then
+        return module.locations
+    end
+    if type(module.boundaries) == 'table' then
+        return module.boundaries
+    end
+    if module.moduleType == 'Zone' then
+        return module.zones or {}
+    end
+    if module.zoneType then
+        return { module }
+    end
 
     local coords = module.coords
-    if type(coords) ~= 'table' then return {} end
-    if coords.x ~= nil then return { coords } end
+    if type(coords) ~= 'table' then
+        return {}
+    end
+    if coords.x ~= nil then
+        return { coords }
+    end
     return coords
 end
 
@@ -229,16 +257,21 @@ end
 ---@param interactionDistance? number
 ---@return boolean
 function State.nearModule(src, module, interactionDistance)
-    if not exports.kora_core:getPlayerData(src) then return false end
+    if not exports.kora_core:getPlayerData(src) then
+        return false
+    end
     local ped = GetPlayerPed(src)
-    if ped == 0 then return false end
+    if ped == 0 then
+        return false
+    end
 
     local player = GetEntityCoords(ped)
-    local distance = interactionDistance ~= nil and interactionDistance
-        or tonumber(module and module.distance) or 2.0
+    local distance = interactionDistance ~= nil and interactionDistance or tonumber(module and module.distance) or 2.0
     for _, location in ipairs(moduleLocations(module or {})) do
         local allowed = interactionDistance ~= nil and interactionDistance or tonumber(location.distance) or distance
-        if locationGap(player, location) <= allowed then return true end
+        if locationGap(player, location) <= allowed then
+            return true
+        end
     end
     return false
 end
@@ -248,7 +281,9 @@ end
 ---@return boolean
 function State.nearBusiness(src, business)
     for _, module in ipairs((business and business.modules) or {}) do
-        if module.moduleType == 'Zone' and State.nearModule(src, module, 0.0) then return true end
+        if module.moduleType == 'Zone' and State.nearModule(src, module, 0.0) then
+            return true
+        end
     end
     return false
 end
@@ -263,10 +298,16 @@ end
 ---@return boolean ok, string|nil err
 function State.employeeAt(src, business, module, requireDuty)
     local job = State.playerJob(src)
-    if not job or not business or job.name ~= business.job then return false, 'You do not work here.' end
-    if requireDuty and job.onduty ~= true then return false, 'You are not on duty.' end
+    if not job or not business or job.name ~= business.job then
+        return false, 'You do not work here.'
+    end
+    if requireDuty and job.onduty ~= true then
+        return false, 'You are not on duty.'
+    end
     local nearby = module and State.nearModule(src, module) or State.nearBusiness(src, business)
-    if not nearby then return false, 'You are too far away.' end
+    if not nearby then
+        return false, 'You are too far away.'
+    end
     return true
 end
 
@@ -276,7 +317,9 @@ end
 ---@return boolean
 function State.isBoss(src, job)
     local active = State.playerJob(src)
-    if not active or active.name ~= job then return false end
+    if not active or active.name ~= job then
+        return false
+    end
     local definition = State.jobDefinition(job)
     local grade = definition and definition.grades and definition.grades[active.grade and active.grade.level]
     return grade ~= nil and grade.isboss == true
@@ -300,7 +343,9 @@ end
 ---@return table|nil
 function State.module(business, index)
     index = tonumber(index)
-    if not index or not business then return nil end
+    if not index or not business then
+        return nil
+    end
     return business.modules[math.floor(index)]
 end
 
@@ -311,15 +356,20 @@ local function snapshotBusiness(business, includePrivate)
         for index, module in ipairs(business.modules) do
             local public = {}
             for key, value in pairs(module) do
-                if key ~= 'webhook' then public[key] = value end
+                if key ~= 'webhook' then
+                    public[key] = value
+                end
             end
             modules[index] = public
         end
     end
 
     return {
-        id = business.id, label = business.label, job = business.job,
-        modules = modules, rev = business.rev,
+        id = business.id,
+        label = business.label,
+        job = business.job,
+        modules = modules,
+        rev = business.rev,
     }
 end
 
@@ -332,7 +382,9 @@ function State.snapshot(includePrivate)
     for _, business in pairs(State.businesses) do
         list[#list + 1] = snapshotBusiness(business, includePrivate)
     end
-    table.sort(list, function(a, b) return a.id < b.id end)
+    table.sort(list, function(a, b)
+        return a.id < b.id
+    end)
     return list
 end
 
@@ -346,7 +398,9 @@ end
 ---@param target? integer Server id, or nil for everyone.
 function State.broadcast(target)
     local snapshot = State.snapshot()
-    if target == nil then GlobalState.kora_jobcreator = snapshot end
+    if target == nil then
+        GlobalState.kora_jobcreator = snapshot
+    end
     TriggerClientEvent('kora_jobcreator:client:sync', target or -1, snapshot)
 end
 
@@ -354,7 +408,9 @@ end
 ---clients that join later. Existing clients receive only the changed business.
 ---@param id string
 function State.broadcastBusiness(id)
-    if not State.ready then return end
+    if not State.ready then
+        return
+    end
     GlobalState.kora_jobcreator = State.snapshot()
     TriggerClientEvent('kora_jobcreator:client:business', -1, id, State.snapshotBusiness(id))
 end
@@ -367,7 +423,9 @@ local function validateUseables(business)
     for _, module in ipairs(business.modules) do
         if module.moduleType == 'UseableItem' then
             local item = module.item
-            if used[item] then return false, ('%s already has a useable definition in this business.'):format(item) end
+            if used[item] then
+                return false, ('%s already has a useable definition in this business.'):format(item)
+            end
             used[item] = true
 
             local existing = exports.kora_inventory:getUseable(item)
@@ -379,7 +437,9 @@ local function validateUseables(business)
                 if not S.sellsItem(business, item) then
                     return false, ('Remove the useable behavior for %s before taking it off Sales Items.'):format(item)
                 end
-                if not Kora.shared.get('items', item) then return false, ('Unknown item: %s.'):format(item) end
+                if not Kora.shared.get('items', item) then
+                    return false, ('Unknown item: %s.'):format(item)
+                end
                 for _, content in ipairs(module.contents or {}) do
                     if not Kora.shared.get('items', content.item) then
                         return false, ('Unknown package item: %s.'):format(content.item)
@@ -388,7 +448,9 @@ local function validateUseables(business)
             end
         end
     end
-    if not next(used) then return true end
+    if not next(used) then
+        return true
+    end
 
     for _, definitions in ipairs({ State.businesses, writing }) do
         for id, other in pairs(definitions) do
@@ -413,13 +475,21 @@ local function writeBusiness(business)
     local writeErr
     if defaultPrices then
         local saved, err = Kora.sql.transaction({ { sql = sql, params = params }, defaultPrices })
-        if not saved then writeErr = err or true end
+        if not saved then
+            writeErr = err or true
+        end
     else
         local result, err = Kora.sql.execute(sql, params)
-        if result == nil or result == false then writeErr = err or true end
+        if result == nil or result == false then
+            writeErr = err or true
+        end
     end
-    if writeErr then return nil, 'Could not save the business.' end
-    if defaultPrices then pos.cacheDefaultSalePrices(business.id, items) end
+    if writeErr then
+        return nil, 'Could not save the business.'
+    end
+    if defaultPrices then
+        pos.cacheDefaultSalePrices(business.id, items)
+    end
 
     State.businesses[stamp(business).id] = business
     KoraJobCreator.register.business(business)
@@ -429,11 +499,15 @@ end
 
 local function withBusinessWrite(business, write)
     local id = business.id
-    if writing[id] then return nil, 'This business is already being updated. Try again.' end
+    if writing[id] then
+        return nil, 'This business is already being updated. Try again.'
+    end
     writing[id] = business
     local ok, result, err = pcall(write, business)
     writing[id] = nil
-    if not ok then error(result, 0) end
+    if not ok then
+        error(result, 0)
+    end
     return result, err
 end
 
@@ -442,10 +516,14 @@ end
 ---@return table|nil business, string|nil err
 function State.persist(raw)
     local business, err = S.normaliseBusiness(raw)
-    if not business then return nil, err end
+    if not business then
+        return nil, err
+    end
 
     local allowed, useErr = validateUseables(business)
-    if not allowed then return nil, useErr end
+    if not allowed then
+        return nil, useErr
+    end
     return withBusinessWrite(business, writeBusiness)
 end
 
@@ -455,7 +533,9 @@ local function deleteBusiness(business)
         { sql = 'DELETE FROM `kora_jobcreator` WHERE `id` = ?', params = { id } },
         { sql = 'INSERT IGNORE INTO `kora_jobcreator_deleted` (`id`) VALUES (?)', params = { id } },
     })
-    if not removed then return false, 'Could not delete the business.' end
+    if not removed then
+        return false, 'Could not delete the business.'
+    end
     KoraJobCreator.register.removeBusiness(business)
     State.businesses[id] = nil
     State.broadcastBusiness(id)
@@ -466,7 +546,9 @@ end
 ---@return boolean ok, string|nil err
 function State.remove(id)
     local business = State.get(id)
-    if not business then return false, 'Unknown business.' end
+    if not business then
+        return false, 'Unknown business.'
+    end
     local removed, err = withBusinessWrite(business, deleteBusiness)
     return removed == true, err
 end
@@ -476,31 +558,47 @@ end
 ---@return boolean ok, string|nil err
 function State.load()
     local rows, err = Kora.sql.query('SELECT `id`, `label`, `job`, `modules` FROM `kora_jobcreator`')
-    if err then return false, err end
+    if err then
+        return false, err
+    end
     local deletedRows, deletedErr = Kora.sql.query('SELECT `id` FROM `kora_jobcreator_deleted`')
-    if deletedErr then return false, deletedErr end
+    if deletedErr then
+        return false, deletedErr
+    end
     local deleted = {}
-    for _, row in ipairs(deletedRows or {}) do deleted[row.id] = true end
+    for _, row in ipairs(deletedRows or {}) do
+        deleted[row.id] = true
+    end
 
     State.businesses = {}
     for _, row in ipairs(rows or {}) do
         local business, rejectErr = S.normaliseBusiness({
-            id = row.id, label = row.label, job = row.job, modules = decode(row.modules, {}),
+            id = row.id,
+            label = row.label,
+            job = row.job,
+            modules = decode(row.modules, {}),
         })
         if business then
             State.businesses[stamp(business).id] = business
             for _, rejected in ipairs(business.rejected) do
-                Kora.logging.warn('state.module_rejected', 'Business module rejected', { businessId = business.id, moduleIndex = rejected.index, error = tostring(rejected.err) })
+                Kora.logging.warn(
+                    'state.module_rejected',
+                    'Business module rejected',
+                    { businessId = business.id, moduleIndex = rejected.index, error = tostring(rejected.err) }
+                )
             end
         else
-            Kora.logging.error('state.business_skipped', 'Skipped a business that failed validation', { businessId = tostring(row.id), error = tostring(rejectErr) })
+            Kora.logging.error(
+                'state.business_skipped',
+                'Skipped a business that failed validation',
+                { businessId = tostring(row.id), error = tostring(rejectErr) }
+            )
         end
     end
 
     -- A seed may carry the job it needs. Without this a shipped example lands on
     -- a server whose job list has never heard of it and sits there inert: no
     -- grade means no boss, and the job lock matches nobody.
-    --
     -- This runs EVERY boot, unlike the business insert below. kora_core's shared
     -- registries are in-memory and rebuilt from its own seed files each start,
     -- so registering once alongside the first business insert would leave the
@@ -511,8 +609,15 @@ function State.load()
         local job = type(seed.job) == 'string' and seed.job:lower() or nil
         if seed.jobDefinition and job and not State.jobDefinition(job) then
             local ok, err = exports.kora_core:registerShared('jobs', job, seed.jobDefinition)
-            if ok then Kora.logging.info('state.seed_job_registered', 'Registered seed job', { job = job })
-            else Kora.logging.warn('state.seed_job_failed', 'Could not register seed job', { job = job, error = tostring(err) }) end
+            if ok then
+                Kora.logging.info('state.seed_job_registered', 'Registered seed job', { job = job })
+            else
+                Kora.logging.warn(
+                    'state.seed_job_failed',
+                    'Could not register seed job',
+                    { job = job, error = tostring(err) }
+                )
+            end
         end
     end
 
@@ -524,8 +629,15 @@ function State.load()
         local id = S.slug(seed.id or seed.label)
         if id and not State.businesses[id] and not deleted[id] then
             local seeded, seedErr = State.persist(seed)
-            if seeded then Kora.logging.info('state.business_seeded', 'Seeded business', { businessId = seeded.id })
-            else Kora.logging.error('state.seed_failed', 'Could not seed business', { businessId = tostring(id), error = tostring(seedErr) }) end
+            if seeded then
+                Kora.logging.info('state.business_seeded', 'Seeded business', { businessId = seeded.id })
+            else
+                Kora.logging.error(
+                    'state.seed_failed',
+                    'Could not seed business',
+                    { businessId = tostring(id), error = tostring(seedErr) }
+                )
+            end
         end
     end
 
@@ -534,8 +646,14 @@ function State.load()
         -- reassigned in-game -- but nothing job-locked in it will ever appear,
         -- which is worth saying out loud rather than leaving to be discovered.
         if not State.jobDefinition(business.job) then
-            Kora.logging.warn('state.job_not_registered', 'Business is assigned to a job that is not registered; its job-locked modules will not appear', {
-                businessId = business.id, job = business.job })
+            Kora.logging.warn(
+                'state.job_not_registered',
+                'Business is assigned to a job that is not registered; its job-locked modules will not appear',
+                {
+                    businessId = business.id,
+                    job = business.job,
+                }
+            )
         end
         KoraJobCreator.register.business(business)
     end

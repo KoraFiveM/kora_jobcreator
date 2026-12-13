@@ -50,7 +50,9 @@ end
 ---@return boolean
 function Client.isBoss(business)
     local job = Client.job()
-    if job.name ~= business.job then return false end
+    if job.name ~= business.job then
+        return false
+    end
     local definition = Kora.shared.get('jobs', business.job)
     local grade = definition and definition.grades and definition.grades[job.grade and job.grade.level]
     return grade ~= nil and grade.isboss == true
@@ -60,6 +62,8 @@ end
 ---@param module table
 ---@return table|nil
 function Client.anchor(module)
-    if module.zoneType then return module.coords end
+    if module.zoneType then
+        return module.coords
+    end
     return module.coords and module.coords[1] or nil
 end

@@ -1,5 +1,4 @@
 -- kora_jobcreator configuration.
---
 -- Business DEFINITIONS are not configured here -- they live in the database and
 -- are built in-game (see `shared/businesses/` for optional first-boot seeds).
 -- What lives here is server policy: permissions, defaults, rates, and the
@@ -39,7 +38,6 @@ Config.pos = {
     ---Hard cap on any price an employee may set, so a typo cannot create a
     ---multi-million dollar till entry.
     maxPrice = 1000000,
-
 }
 
 ---Employee pickup stores (business Stores page): priced ingredient lists with
@@ -107,7 +105,9 @@ Config.skills = {
     ---@param amount number
     addXp = function(src, skill, amount)
         local skills = exports.kora_core:getMetaData(src, 'skills')
-        if type(skills) ~= 'table' then skills = {} end
+        if type(skills) ~= 'table' then
+            skills = {}
+        end
         local record = type(skills[skill]) == 'table' and skills[skill] or { level = 0, xp = 0 }
         record.xp = (tonumber(record.xp) or 0) + amount
         skills[skill] = record
