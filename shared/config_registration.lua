@@ -3,12 +3,14 @@
 Config.ClosedShop = Kora.config.number(Config.ClosedShop, {
     label = 'Closed shop withholding',
     description = 'Fraction of each closed-shop sale withheld from the business, from 0 to 1.',
-    min = 0, max = 1,
+    min = 0,
+    max = 1,
 })
 Config.MaxEmployeesForClosedShop = Kora.config.number(Config.MaxEmployeesForClosedShop, {
     label = 'Closed shop staff threshold',
     description = 'Open Shop is available while fewer employees than this are present in the business Zone.',
-    min = 0, max = 100,
+    min = 0,
+    max = 100,
 })
 Config.shopItems = Kora.config.map(Config.shopItems, Kora.config.list({}, Kora.config.object({})), {
     label = 'Shop item libraries',

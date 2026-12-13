@@ -28,7 +28,11 @@ function Functions.addBoundary(record, module)
         end
         if not duplicate then
             record.coords[#record.coords + 1] = {
-                x = point.x, y = point.y, z = point.z, w = point.w, distance = distance,
+                x = point.x,
+                y = point.y,
+                z = point.z,
+                w = point.w,
+                distance = distance,
             }
         end
     end
@@ -38,8 +42,12 @@ end
 ---Read the shared item registry, returning nil when kora_core is unavailable.
 ---@return table|nil
 function Functions.sharedItems()
-    local ok, items = pcall(function() return exports.kora_core:getShared('items') end)
-    if ok and type(items) == 'table' then return items end
+    local ok, items = pcall(function()
+        return exports.kora_core:getShared('items')
+    end)
+    if ok and type(items) == 'table' then
+        return items
+    end
 end
 
 ---Charge a player account and deliver the purchase using the Stores transaction.
@@ -52,13 +60,19 @@ function Functions.purchaseFromAccount(src, item, amount, account, total, reason
         request.money = { remove = { { account = account, amount = total } } }
     end
 
-    local called, ok, err = pcall(function() return exports.kora_core:transaction(src, request) end)
+    local called, ok, err = pcall(function()
+        return exports.kora_core:transaction(src, request)
+    end)
     if not called then
         Kora.logging.error('shops.payment_failed', 'Player purchase transaction failed unexpectedly', {
-            playerId = src, reason = reason, error = tostring(ok),
+            playerId = src,
+            reason = reason,
+            error = tostring(ok),
         })
         return false, 'Checkout is unavailable.'
     end
-    if not ok then return false, err or 'Could not complete the purchase.' end
+    if not ok then
+        return false, err or 'Could not complete the purchase.'
+    end
     return true
 end

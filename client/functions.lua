@@ -7,7 +7,9 @@ local Client = KoraJobCreator.client
 ---@return table<string, integer> item name -> amount in the player's inventory
 function Client.itemCounts()
     local items = exports.kora_core:getPlayerData({ 'items' }) or {}
-    if type(items) ~= 'table' then return {} end
+    if type(items) ~= 'table' then
+        return {}
+    end
     local counts = {}
     for _, item in pairs(items) do
         if type(item) == 'table' and type(item.name) == 'string' then
@@ -30,8 +32,12 @@ function Client.itemDefinition(name)
 end
 
 local function itemImageUrl(image)
-    if type(image) ~= 'string' or image == '' then return nil end
-    if image:match('^https?://') or image:match('^nui://') then return image end
+    if type(image) ~= 'string' or image == '' then
+        return nil
+    end
+    if image:match('^https?://') or image:match('^nui://') then
+        return image
+    end
     return ('nui://kora_inventory/images/%s'):format(image)
 end
 
