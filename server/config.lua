@@ -1,5 +1,4 @@
 -- Server-only kora_jobcreator configuration.
---
 -- Do not move these settings into ../config.lua: shared scripts are downloaded
 -- by every client, which would disclose webhook credentials.
 

@@ -1,6 +1,5 @@
 -- Business logging: a durable per-business log line, kora_lib's own event log, and
 -- an optional Discord embed.
---
 -- Webhooks are resolved per business rather than per module so a module only
 -- has to opt in with a URL when it wants a SEPARATE channel; otherwise the
 -- job's channel (and `Config.webhooks.default`) already receives it.
@@ -39,9 +38,13 @@ end
 ---@param src? integer
 ---@return string|nil citizenid, string name
 local function actor(src)
-    if not src then return nil, 'System' end
+    if not src then
+        return nil, 'System'
+    end
     local data = exports.kora_core:getPlayerData(src)
-    if not data then return nil, ('Player %s'):format(tostring(src)) end
+    if not data then
+        return nil, ('Player %s'):format(tostring(src))
+    end
     local charinfo = data.charinfo or {}
     local name = data.name
     if not name or name == 'unknown' then
@@ -63,22 +66,38 @@ function Logs.record(business, entry)
     -- insertAsync, not enqueue: kora_sql's write queue coalesces by primary key,
     -- and an append-only AUTO_INCREMENT log has no key to coalesce on -- every
     -- row would merge into one. This still never yields the caller.
-    Kora.sql.insertAsync([[INSERT INTO `kora_jobcreator_logs` (`business`,`category`,`message`,`citizenid`,`amount`)
-        VALUES (?,?,?,?,?)]], {
-        business.id, entry.category, message, citizenid,
-        amount,
-    }, function() end)
+    Kora.sql.insertAsync(
+        [[INSERT INTO `kora_jobcreator_logs` (`business`,`category`,`message`,`citizenid`,`amount`)
+        VALUES (?,?,?,?,?)]],
+        {
+            business.id,
+            entry.category,
+            message,
+            citizenid,
+            amount,
+        },
+        function() end
+    )
 
     Kora.logging.event('kora_jobcreator:' .. entry.category, entry.src, {
-        business = business.id, job = business.job, message = message, amount = amount,
+        business = business.id,
+        job = business.job,
+        message = message,
+        amount = amount,
     })
 
     local urls = webhooksFor(business, entry.webhook)
-    if #urls == 0 then return end
+    if #urls == 0 then
+        return
+    end
 
     local fields = { { name = 'Business', value = business.label, inline = true } }
-    if entry.src then fields[#fields + 1] = { name = 'Player', value = ('%s (%s)'):format(name, tostring(entry.src)), inline = true } end
-    for _, field in ipairs(entry.fields or {}) do fields[#fields + 1] = field end
+    if entry.src then
+        fields[#fields + 1] = { name = 'Player', value = ('%s (%s)'):format(name, tostring(entry.src)), inline = true }
+    end
+    for _, field in ipairs(entry.fields or {}) do
+        fields[#fields + 1] = field
+    end
 
     local embed = Kora.discord.createEmbed({
         title = ('%s: %s'):format(business.label, entry.category),
@@ -101,22 +120,30 @@ function Logs.trim(businessId)
     -- `retain` rows the subquery is empty, COALESCE yields 0, and nothing is
     -- deleted. The derived table is required: MySQL cannot read the same table
     -- it is deleting from in a bare subquery.
-    Kora.sql.executeAsync([[DELETE FROM `kora_jobcreator_logs`
+    Kora.sql.executeAsync(
+        [[DELETE FROM `kora_jobcreator_logs`
         WHERE `business` = ? AND `id` <= COALESCE((
             SELECT `cutoff` FROM (
                 SELECT `id` AS `cutoff` FROM `kora_jobcreator_logs`
                 WHERE `business` = ? ORDER BY `id` DESC LIMIT 1 OFFSET ?
             ) AS `bound`
-        ), 0)]], { businessId, businessId, math.floor(Config.logs.retain) }, function() end)
+        ), 0)]],
+        { businessId, businessId, math.floor(Config.logs.retain) },
+        function() end
+    )
 end
 
 ---@param businessId string
 ---@param limit? integer
 ---@return table[]
 function Logs.recent(businessId, limit)
-    local rows = Kora.sql.query([[SELECT `category`, `message`, `amount`, `created_at`
-        FROM `kora_jobcreator_logs` WHERE `business` = ? ORDER BY `id` DESC LIMIT ?]], {
-        businessId, math.min(math.max(math.floor(tonumber(limit) or 25), 1), 100),
-    })
+    local rows = Kora.sql.query(
+        [[SELECT `category`, `message`, `amount`, `created_at`
+        FROM `kora_jobcreator_logs` WHERE `business` = ? ORDER BY `id` DESC LIMIT ?]],
+        {
+            businessId,
+            math.min(math.max(math.floor(tonumber(limit) or 25), 1), 100),
+        }
+    )
     return rows or {}
 end

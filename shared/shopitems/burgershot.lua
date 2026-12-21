@@ -2,7 +2,6 @@
 -- deposit items but cannot set or change prices; configure prices here
 -- (or set a manager price before restocking). Items without a known shelf
 -- price remain unavailable for deposit.
---
 -- A list restricts which items a till accepts. Without a list, the business
 -- Sales Items policy controls accepted items.
 

@@ -1,5 +1,4 @@
 -- Crafting benches and useable items.
---
 -- The client sends only a business id, module index, crafter category and
 -- recipe id. The server resolves the recipe from that business's private SQL
 -- recipes and checks ingredients and capacity before changing inventory.
@@ -44,7 +43,9 @@ Crafting.entries = entries
 ---@param recipe table
 ---@return boolean ok, string|nil err
 local function meetsSkills(src, recipe)
-    if not Config.skills.enabled then return true end
+    if not Config.skills.enabled then
+        return true
+    end
     for _, requirement in ipairs(recipe.levelRequired or {}) do
         local skill = requirement.skill
         local needed = tonumber(requirement.level) or 0
@@ -64,10 +65,14 @@ end
 ---@return boolean ok, string|nil err
 function Crafting.craft(src, recipe, business)
     local ok, err = meetsSkills(src, recipe)
-    if not ok then return false, err end
+    if not ok then
+        return false, err
+    end
 
     local needed, produced = entries(recipe, 'ingredients'), entries(recipe, 'give')
-    if #produced == 0 then return false, 'That recipe produces nothing.' end
+    if #produced == 0 then
+        return false, 'That recipe produces nothing.'
+    end
 
     for _, ingredient in ipairs(needed) do
         if exports.kora_core:getItemCount(src, ingredient.item) < ingredient.amount then
@@ -120,13 +125,16 @@ function Crafting.craft(src, recipe, business)
     if Config.skills.enabled then
         for _, gain in ipairs(recipe.xpGained or {}) do
             local amount = tonumber(gain.xp) or 0
-            if gain.skill and amount > 0 then Config.skills.addXp(src, gain.skill, amount) end
+            if gain.skill and amount > 0 then
+                Config.skills.addXp(src, gain.skill, amount)
+            end
         end
     end
 
     if business then
         Logs.record(business, {
-            category = 'craft', src = src,
+            category = 'craft',
+            src = src,
             message = ('Crafted %s.'):format(table.concat(given, ', ')),
         })
     end
@@ -137,30 +145,51 @@ end
 ---three-argument form `(businessId, moduleIndex, recipeId)` still crafts at a
 ---single-anchor bench.
 Kora.callback.register('kora_jobcreator:server:craft', function(src, businessId, moduleIndex, categoryId, recipeId)
-    if recipeId == nil then categoryId, recipeId = nil, categoryId end
-    if type(recipeId) == 'number' then recipeId = tostring(math.floor(recipeId)) end
-    if type(recipeId) ~= 'string' then return false, 'Unknown recipe.' end
+    if recipeId == nil then
+        categoryId, recipeId = nil, categoryId
+    end
+    if type(recipeId) == 'number' then
+        recipeId = tostring(math.floor(recipeId))
+    end
+    if type(recipeId) ~= 'string' then
+        return false, 'Unknown recipe.'
+    end
 
     local business = State.get(businessId)
-    if not business then return false, 'Unknown business.' end
+    if not business then
+        return false, 'Unknown business.'
+    end
 
     local module = State.module(business, moduleIndex)
-    if not module or module.moduleType ~= 'Crafting' then return false, 'Unknown crafting bench.' end
+    if not module or module.moduleType ~= 'Crafting' then
+        return false, 'Unknown crafting bench.'
+    end
     -- Crafting is staff work: `public` never opens a business's benches.
-    if not State.worksFor(src, business.job) then return false, 'You do not work here.' end
+    if not State.worksFor(src, business.job) then
+        return false, 'You do not work here.'
+    end
 
     local offeredIds, boundary = Recipes.category(module, categoryId)
-    if not offeredIds then return false, 'Unknown crafting station.' end
+    if not offeredIds then
+        return false, 'Unknown crafting station.'
+    end
 
     -- The recipe must be one THIS category offers, not merely a recipe that exists.
     local offered = false
     for _, id in ipairs(offeredIds) do
-        if id == recipeId then offered = true; break end
+        if id == recipeId then
+            offered = true
+            break
+        end
     end
-    if not offered then return false, 'That is not made here.' end
+    if not offered then
+        return false, 'That is not made here.'
+    end
 
     local recipe = Crafting.recipe(recipeId, business.id)
-    if not recipe then return false, 'Unknown recipe.' end
+    if not recipe then
+        return false, 'Unknown recipe.'
+    end
 
     -- Every placed location of the category (or every anchor point of a
     -- single bench) is checked with the same boundary rule every other module
@@ -173,33 +202,51 @@ Kora.callback.register('kora_jobcreator:server:craft', function(src, businessId,
 end, { rateLimit = { max = 20, window = 10000 } })
 
 local pendingUses = {}
-AddEventHandler('playerDropped', function() pendingUses[source] = nil end)
+AddEventHandler('playerDropped', function()
+    pendingUses[source] = nil
+end)
 
 local function completeUseableProgress(src, binding, module, item)
-    if pendingUses[src] then return false end
-    if not module.time or module.time == 0 then return true end
-    if not item or not item.slot then return false end
+    if pendingUses[src] then
+        return false
+    end
+    if not module.time or module.time == 0 then
+        return true
+    end
+    if not item or not item.slot then
+        return false
+    end
 
     local core = exports.kora_core
     local character = core:getPlayerData(src, { 'citizenid' })
-    if not character then return false end
+    if not character then
+        return false
+    end
 
     local use = {}
     pendingUses[src] = use
     local startedAt = GetGameTimer()
     local called, completed = pcall(Kora.callback.trigger, src, 'kora_jobcreator:client:useableProgress', module.item, {
-        time = module.time, progressLabel = module.progressLabel, animation = module.animation,
+        time = module.time,
+        progressLabel = module.progressLabel,
+        animation = module.animation,
     })
-    if pendingUses[src] ~= use then return false end
+    if pendingUses[src] ~= use then
+        return false
+    end
     pendingUses[src] = nil
 
     if not called or completed ~= true or GetGameTimer() - startedAt < module.time or binding.module ~= module then
         return false
     end
-    if core:getPlayerData(src, { 'citizenid' }) ~= character then return false end
+    if core:getPlayerData(src, { 'citizenid' }) ~= character then
+        return false
+    end
 
     local metadata = core:getMetaData(src)
-    if type(metadata) ~= 'table' or metadata.isdead or metadata.inlaststand then return false end
+    if type(metadata) ~= 'table' or metadata.isdead or metadata.inlaststand then
+        return false
+    end
     local current = core:getPlayerData(src, { 'items', item.slot })
     return current ~= nil and current.name == module.item and (current.amount or 0) >= 1
 end
@@ -215,7 +262,9 @@ local function applyItemStatuses(src, module, item)
     end
     local status = module.status
     for _, need in ipairs({ 'hunger', 'thirst', 'stress' }) do
-        if status[need] then core:incrementMetaData(src, need, status[need], 0, 100) end
+        if status[need] then
+            core:incrementMetaData(src, need, status[need], 0, 100)
+        end
     end
     if status.health or status.armor then
         TriggerClientEvent('kora_jobcreator:client:useableVitals', src, status.health, status.armor)
@@ -225,7 +274,9 @@ end
 
 local function openPackage(src, binding)
     local ok, err = exports.kora_inventory:CraftItem(src, binding.packageId)
-    if not ok then return false, err or 'You could not carry the contents.' end
+    if not ok then
+        return false, err or 'You could not carry the contents.'
+    end
     return true, 'Package opened.'
 end
 
@@ -246,9 +297,13 @@ function Crafting.registerUseable(business, module, binding)
     exports.kora_inventory:createUseable(module.item, function(src, item)
         -- Keep one item handler while edits replace its active definition.
         local business, module = binding.business, binding.module
-        if not business or not module then return false end
+        if not business or not module then
+            return false
+        end
         if S.isSalesUseable(module) then
-            if not completeUseableProgress(src, binding, module, item) then return false end
+            if not completeUseableProgress(src, binding, module, item) then
+                return false
+            end
             local ok, message
             if module.useType == 'status' then
                 ok, message = applyItemStatuses(src, module, item)
@@ -260,7 +315,10 @@ function Crafting.registerUseable(business, module, binding)
 
         local consume = module.consume
         if consume > 0 and not exports.kora_core:removeItem(src, module.item, consume) then
-            return Kora.bridge.sendNotify(src, { title = Config.notifyTitle, message = 'You do not have that.', type = 'error' })
+            return Kora.bridge.sendNotify(
+                src,
+                { title = Config.notifyTitle, message = 'You do not have that.', type = 'error' }
+            )
         end
 
         local ok, message
